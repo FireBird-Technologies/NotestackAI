@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Modal } from "./ui";
+import { NotebookConnectorsPanel } from "./NotebookConnectors";
+import { Modal, Tabs } from "./ui";
 
 const MCP_SERVER_URL = "https://api.notestack.ai/mcp";
 
@@ -27,7 +28,7 @@ export function ConnectorSetup({ showOAuthNote = true, compact = false }: { show
 
   if (compact) return (
     <div className="connector-compact">
-      <p className="muted connector-intro">Paste this URL into Claude or ChatGPT, then sign in to approve access.</p>
+      <p className="muted connector-intro">Paste this URL into ChatGPT, Claude, or another MCP client, then sign in to approve access.</p>
 
       <section className="connector-url-card" aria-label="MCP server URL">
         <code>{MCP_SERVER_URL}</code>
@@ -65,7 +66,7 @@ export function ConnectorSetup({ showOAuthNote = true, compact = false }: { show
   return (
     <>
       <p className="muted connector-intro">
-        Use your archive and create Notestack projects from Claude or ChatGPT. Paste this MCP server address into the
+        Use your archive and create Notestack projects from ChatGPT, Claude, or another MCP client. Paste this server address into the
         app you want to connect; Notestack will ask you to sign in and approve access.
       </p>
 
@@ -121,11 +122,27 @@ export function ConnectorSetup({ showOAuthNote = true, compact = false }: { show
   );
 }
 
-/** Notebook-local launcher: keep setup close to the notebook without navigating away from it. */
-export default function ConnectorModal({ onClose }: { onClose: () => void }) {
+type NotebookTab = "apps" | "tools";
+
+/** Notebook-local launcher: setup and this notebook's external tools in one dialog, without leaving it. */
+export default function ConnectorModal({ onClose, notebookId }: { onClose: () => void; notebookId?: string }) {
+  const [tab, setTab] = useState<NotebookTab>("apps");
   return (
-    <Modal title="Connect to Notestack" onClose={onClose} wide>
-      <ConnectorSetup compact />
+    <Modal title="Connectors" onClose={onClose} wide>
+      {notebookId && (
+        <Tabs<NotebookTab>
+          label="Connector sections"
+          className="nbv-connector-tabs"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: "apps", label: "Connect Notestack" },
+            { id: "tools", label: "External tools" },
+          ]}
+        />
+      )}
+      {(tab === "apps" || !notebookId) && <ConnectorSetup compact />}
+      {notebookId && tab === "tools" && <NotebookConnectorsPanel notebookId={notebookId} />}
     </Modal>
   );
 }

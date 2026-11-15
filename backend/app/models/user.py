@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     true,
@@ -24,6 +25,7 @@ from app.models.base import IdMixin, TimestampMixin
 class AuthProvider(str, enum.Enum):
     GOOGLE = "google"
     EMAIL = "email"
+    APPLE = "apple"
 
 
 class User(IdMixin, TimestampMixin, Base):
@@ -36,10 +38,15 @@ class User(IdMixin, TimestampMixin, Base):
     avatar_url: Mapped[str | None] = mapped_column(String(1000))
     auth_provider: Mapped[AuthProvider] = mapped_column(Enum(AuthProvider, native_enum=False, length=16))
     google_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    apple_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # Apple's refresh token for this account (encrypted), revoked when the account is deleted (App Store 5.1.1(v)).
+    apple_refresh_token: Mapped[str | None] = mapped_column(Text)
     password_hash: Mapped[str | None] = mapped_column(String(200))
     token_version: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the deleted account's data was removed for good (services/account_purge.py); the row itself is kept.
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     email_unsubscribed: Mapped[bool] = mapped_column(Boolean, default=False)
     welcome_email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -105,15 +112,15 @@ class PlanRecord(TimestampMixin, Base):
     price_monthly_usd: Mapped[float] = mapped_column(Float, default=0)
     price_annual_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
     sources: Mapped[int] = mapped_column(Integer, default=1)
-    indexed_posts: Mapped[int] = mapped_column(Integer, default=5)
+    indexed_posts: Mapped[int] = mapped_column(Integer, default=10)
     audio_minutes: Mapped[int] = mapped_column(Integer, default=0)
     videos: Mapped[int] = mapped_column(Integer, default=0)
     launch_kits: Mapped[int] = mapped_column(Integer, default=0)  # -1 = unlimited
-    reports: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # per month, -1 = unlimited
+    reports: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # monthly, or total on Free; -1 unlimited
     infographics: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # per month, -1 = unlimited
     audio_overviews: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")  # allowed (in total on Free); -1 = no cap
-    chat_messages: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")  # questions (in total on Free); -1 = unlimited
-    voice_cloning: Mapped[bool] = mapped_column(Boolean, default=False)
+    chat_messages: Mapped[int] = mapped_column(Integer, default=-1, server_default="-1")  # -1 = unlimited
+    voice_cloning: Mapped[bool] = mapped_column(Boolean, default=True)
     features: Mapped[list] = mapped_column(JSON, default=list)  # bullet points on the pricing page
     # Server defaults: 0006 seeds this table without these columns on a database 0001 built from the models.
     # False: `videos` is a lifetime total that never refills (Free). True: per month.

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import type { BillingCycle } from "../api/endpoints";
-import type { Meter, PlanInfo } from "../api/types";
+import { managedElsewhere, POPULAR_PLAN } from "@notestack/shared/billing";
+import type { BillingCycle } from "@notestack/shared/endpoints";
+import type { Meter, PlanInfo } from "@notestack/shared/types";
 import { useUpgrade } from "../hooks/useUpgrade";
 import { CheckIcon } from "./icons/Icons";
-import { annualMonthly, annualTotal, money } from "./PricingTiers";
+import { annualMonthly, annualTotal, money } from "@notestack/shared/content/marketing";
 
 const ORDER = ["free", "starter", "writer", "studio"];
 
@@ -17,8 +18,8 @@ const LIMIT_TITLES: Record<string, string> = {
   reports: "Reports used up",
   infographics: "Infographics used up",
   sources: "Your station is full",
-  voice_cloning: "Voice cloning is locked",
-  chat_messages: "Free chat messages used up",
+  voice_cloning: "Voice cloning is unavailable",
+  chat_messages: "Chat message limit reached",
 };
 
 /** What the plan adds over the current one, as short boost chips ("20x audio minutes"). */
@@ -122,14 +123,9 @@ export default function UpgradeModal() {
   let offers = (status?.plans ?? []).filter((p) => ORDER.indexOf(p.id) > rank);
   if (!offers.length && status && !status.billing_enabled) offers = status.plans.filter((p) => p.price_monthly_usd > 0);
   const limit = modal.mode === "limit" ? modal.limit : null;
-  // "View plans" lists every plan and highlights the current one (Studio on Free); the other modes only offer upgrades
-  // and recommend Studio unless the opener (a highlight, a limit's upgrade_to) names another.
+  // "View plans" lists every plan; the other modes only offer upgrades. The most popular plan is always the one picked.
   const plansMode = modal.mode === "plans";
   const shown = plansMode ? status?.plans ?? [] : offers;
-  const recommended = plansMode
-    ? current?.id === "free" ? "studio" : current?.id
-    : [modal.mode === "explore" ? modal.highlight : null, limit?.upgrade_to, "studio", status?.next_plan]
-        .find((id) => id && offers.some((p) => p.id === id)) ?? offers[0]?.id;
   // The popup's own counts when it carries them (a chat warning opens before the billing status refreshes).
   const counted = limit?.kind && limit.used !== undefined && limit.limit !== undefined && limit.limit > 0
     ? { used: limit.used, limit: limit.limit, pct: Math.min(1, limit.used / limit.limit) }
@@ -138,12 +134,14 @@ export default function UpgradeModal() {
     ? [...(status?.meters ?? []), ...(status?.more_meters ?? [])].find((m) => m.key === limit.kind)
     : undefined;
   const meter = listed && counted ? { ...listed, ...counted } : listed;
-  // Free's chat messages are a total that never refills, and the popup also warns while some are still left.
+  // Custom capped plans can also warn while some chat messages are still left.
   const chatLimit = limit?.kind === "chat_messages";
   const warning = !!limit?.left && limit.left > 0;
-  const canBuy = modal.mode !== "welcome" && offers.length > 0 && (status?.can_upgrade || !status?.billing_enabled);
+  // Bought in the iPhone or Android app: only that store changes or cancels it, so nothing is bought or managed here.
+  const elsewhere = managedElsewhere(status, "web");
+  const canBuy = !elsewhere && modal.mode !== "welcome" && offers.length > 0 && (status?.can_upgrade || !status?.billing_enabled);
   const showPlans = plansMode ? shown.length > 0 : canBuy;
-  const paid = !!current && current.price_monthly_usd > 0; // has a subscription to manage
+  const paid = !elsewhere && !!current && current.price_monthly_usd > 0; // has a subscription to manage here
   const saving = shown.find((p) => p.annual_savings_pct > 0)?.annual_savings_pct ?? 0;
   const title =
     modal.mode === "welcome"
@@ -183,6 +181,19 @@ export default function UpgradeModal() {
                 : "Your archive has more orbits in it. More sources, more minutes and more Launch Kits, so every post gets a second life."}
           </p>
           {meter && <FuelMeter meter={meter} />}
+          {elsewhere && (
+            <p className="notice">
+              {elsewhere.text}
+              {elsewhere.url && (
+                <>
+                  {" "}
+                  <a href={elsewhere.url} target="_blank" rel="noreferrer">
+                    Open my subscriptions
+                  </a>
+                </>
+              )}
+            </p>
+          )}
         </header>
 
         {modal.mode === "welcome" && current && (
@@ -217,7 +228,7 @@ export default function UpgradeModal() {
             </div>
             <div className={`upg-plans${plansMode ? " upg-plans-all" : ""}`}>
               {shown.map((plan) => {
-                const pick = plan.id === recommended;
+                const pick = plan.id === POPULAR_PLAN;
                 const isCurrent = plan.id === current.id;
                 const higher = ORDER.indexOf(plan.id) > rank;
                 const free = plan.price_monthly_usd === 0;
@@ -260,7 +271,7 @@ export default function UpgradeModal() {
                         ))}
                       </ul>
                     )}
-                    {!isCurrent && (higher || !plansMode) ? (
+                    {elsewhere ? null : !isCurrent && (higher || !plansMode) ? (
                       <button className={`btn ${pick ? "btn-primary" : ""} upg-cta`} disabled={busy} onClick={() => checkout(plan.id, cycle)}>
                         {busy ? "Opening checkout..." : `Launch with ${plan.name}`}
                       </button>

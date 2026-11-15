@@ -5,12 +5,17 @@ import FeatureShowcase from "../components/FeatureShowcase";
 import PricingTiers from "../components/PricingTiers";
 import "../styles/showcase.css";
 import { PublicFooter, PublicNav } from "../components/PublicChrome";
-import { blogPosts } from "../content/blogPosts";
+import { SocialBrandIcon, type SocialBrand } from "../components/SocialBrandIcon";
+import AppBanner from "../components/AppBanner";
+import { blogPosts } from "@notestack/shared/content/blogPosts";
+import { FEATURES, STEPS, type FeatureLabel } from "@notestack/shared/content/marketing";
 import { useAuth } from "../hooks/useAuth";
 import { SourceUrlHint, useSourceUrlCheck } from "../components/SourceUrlCheck";
 import {
   ArrowRightIcon,
+  CheckIcon,
   ConstellationIcon,
+  EyeIcon,
   HelmetIcon,
   LaunchWindowIcon,
   LaunchpadIcon,
@@ -24,62 +29,128 @@ export const PENDING_SOURCE_KEY = "ns_pending_source";
 // Bump after re-rendering public/demo.mp4 so browsers and the CDN fetch the new file.
 const DEMO_VERSION = 5;
 
-const FEATURES = [
-  {
-    icon: TelescopeIcon,
-    label: "Research chat",
-    title: "Ask your archive anything",
-    body: "Every answer cites the exact passage it came from. If you never wrote it, Notestack says so.",
-  },
-  {
-    icon: ConstellationIcon,
-    label: "Mind Constellation",
-    title: "Fly through your ideas",
-    body: "Open a notebook as a galaxy of topics. Switch the shape, dive in and see the posts behind every star.",
-  },
-  {
-    icon: SignalIcon,
-    label: "Audio overview",
-    title: "Two hosts, your ideas",
-    body: "Turn a post or a whole notebook into a natural two host conversation, voiced by ElevenLabs.",
-  },
-  {
-    icon: LaunchWindowIcon,
-    label: "Video",
-    title: "Narrated videos you can edit",
-    body: "Pick a post and a template, then edit every scene with a live preview. Landscape for YouTube, vertical for Reels.",
-  },
-  {
-    icon: RocketIcon,
-    label: "Launch Kit",
-    title: "One post, every platform",
-    body: "Threads, LinkedIn, Substack Notes, hooks, quote cards and an SEO pack in one click.",
-  },
-  {
-    icon: HelmetIcon,
-    label: "Voices",
-    title: "Sounds like you",
-    body: "Notestack learns your tone from your posts, and you can describe, pick or clone a voice for narration.",
-  },
-  {
-    icon: OrbitIcon,
-    label: "Memory",
-    title: "Remembers who you write for",
-    body: "Short notes about your audience and style, learned from your chats and yours to edit anytime.",
-  },
-  {
-    icon: LaunchpadIcon,
-    label: "Launchpad",
-    title: "Schedule the countdown",
-    body: "Plan every launch on one calendar and resurface evergreen posts when they matter again.",
-  },
+/** Each feature's icon, by its label in the shared copy. */
+const FEATURE_ICONS: Record<FeatureLabel, typeof TelescopeIcon> = {
+  "Research chat": TelescopeIcon,
+  "Mind Constellation": ConstellationIcon,
+  "Audio overview": SignalIcon,
+  Video: LaunchWindowIcon,
+  "Launch Kit": RocketIcon,
+  Voices: HelmetIcon,
+  Memory: OrbitIcon,
+  Launchpad: LaunchpadIcon,
+};
+
+const LAUNCH_CHANNELS: { brand: SocialBrand; label: string }[] = [
+  { brand: "x", label: "X" },
+  { brand: "facebook", label: "Facebook" },
+  { brand: "instagram", label: "Instagram" },
+  { brand: "threads", label: "Threads" },
+  { brand: "linkedin", label: "LinkedIn" },
 ];
 
-const STEPS = [
-  { n: "01", title: "Point it at your writing", body: "Any blog, newsletter or site URL, or upload markdown, text, HTML and PDF files." },
-  { n: "02", title: "Watch them come into orbit", body: "Posts are cleaned, indexed and embedded in minutes." },
-  { n: "03", title: "Launch", body: "Ask, listen, render and publish, all grounded in what you wrote." },
-];
+const LAUNCH_STEPS = [
+  { label: "Create campaign", body: "Turn one source into posts tailored for every connected channel.", icon: RocketIcon },
+  { label: "Edit and preview", body: "Polish the copy, check character counts and attach media before it goes out.", icon: EyeIcon },
+  { label: "Schedule and measure", body: "Plan the calendar, publish automatically or get a reminder, then track clicks.", icon: LaunchpadIcon },
+] as const;
+
+/** A product-like preview of the Launchpad, kept concrete so visitors can see both what they can make and where it goes. */
+function LaunchArea({ signedIn }: { signedIn: boolean }) {
+  const [activeStep, setActiveStep] = useState(0);
+  const selectedStep = LAUNCH_STEPS[activeStep];
+  return (
+    <section id="launch" className="section landing-launch">
+      <div className="container">
+        <div className="landing-launch-heading arrive">
+          <div>
+            <p className="eyebrow">Launch from Notestack</p>
+            <h2 className="section-title">Turn one idea into a full campaign.</h2>
+          </div>
+          <p className="muted">
+            Start with one post. Create platform-ready posts, then choose where and when each one goes out.
+          </p>
+        </div>
+
+        <div className="landing-launch-layout">
+          <div className="card launch-console arrive" style={{ ["--i" as string]: 0 }}>
+            <header className="launch-console-bar">
+              <span className="launch-console-brand"><LaunchpadIcon size={19} /> Launchpad</span>
+              <span className="mono launch-console-status"><i /> 5 channels ready</span>
+            </header>
+
+            <div className="launch-console-body">
+              <aside className="launch-source">
+                <span className="mono muted">SOURCE POST</span>
+                <div className="launch-source-thumb" aria-hidden="true">
+                  <span /><span /><span />
+                </div>
+                <strong>Why price is a signal</strong>
+                <p className="muted">Every draft stays grounded in the claims from your original post.</p>
+                <span className="launch-grounded"><CheckIcon size={14} /> Source checked</span>
+              </aside>
+
+              <div className="launch-output-panel">
+                <div className="launch-output-head">
+                  <div>
+                    <span className="mono muted">PUBLISH TO</span>
+                    <h3>Choose one or more</h3>
+                  </div>
+                  <span className="launch-ready-pill">1 selected</span>
+                </div>
+                <div className="lp-channel-picker landing-channel-picker" role="list" aria-label="Publishing channels">
+                  {LAUNCH_CHANNELS.map(({ brand, label }) => (
+                    <div key={brand} role="listitem" className={`lp-channel-button connected${brand === "linkedin" ? " on" : ""}`}>
+                      <span className={`lp-channel-icon brand-${brand}`}>
+                        <SocialBrandIcon brand={brand} size={23} />
+                        <i className="lp-channel-live" aria-hidden="true" />
+                      </span>
+                      <span className="lp-channel-name">{label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <footer className="launch-console-footer">
+              <div className="launch-benefits" aria-label="Launchpad publishing features">
+                <span><CheckIcon size={14} /> Schedule ahead</span>
+                <span><CheckIcon size={14} /> Auto publish</span>
+                <span><CheckIcon size={14} /> Track links</span>
+              </div>
+              <span className="mono muted">One calendar · five channels</span>
+            </footer>
+          </div>
+
+          <aside className="card launch-actions arrive" style={{ ["--i" as string]: 1 }}>
+            <div className="launch-actions-brand">
+              <LaunchpadIcon />
+              <strong>Launch workflow</strong>
+            </div>
+            <nav className="launch-action-nav" aria-label="Launch workflow">
+              {LAUNCH_STEPS.map(({ label, icon: Icon }, i) => (
+                <button key={label} type="button" className={`launch-action${activeStep === i ? " active" : ""}`}
+                        aria-pressed={activeStep === i} onClick={() => setActiveStep(i)}>
+                  <Icon />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="launch-action-detail" aria-live="polite">
+              <span className="mono muted">STEP {String(activeStep + 1).padStart(2, "0")}</span>
+              <strong>{selectedStep.label}</strong>
+              <p className="muted">{selectedStep.body}</p>
+            </div>
+            <Link to={signedIn ? "/app/launchpad" : "/auth?mode=signup"} className="btn btn-primary launch-cta">
+              {signedIn ? "Open Launchpad" : "Build your first launch"}
+              <ArrowRightIcon size={18} />
+            </Link>
+          </aside>
+        </div>
+      </div>
+    </section>
+  );
+}
 
 /** The narrated demo. Browsers only autoplay muted, so a button turns the captain's log on. */
 function DemoVideo() {
@@ -196,7 +267,8 @@ export default function Landing() {
   return (
     <div className="page">
       <SkyCanvas travel />
-      <PublicNav />
+      <AppBanner />
+      <PublicNav connectAi />
 
       <main>
         <section className="hero">
@@ -256,12 +328,16 @@ export default function Landing() {
           </div>
         </section>
 
+        <LaunchArea signedIn={Boolean(user)} />
+
         <section id="features" className="section">
           <div className="container">
             <p className="eyebrow">What you get</p>
             <h2 className="section-title">Everything your writing can become</h2>
             <div className="feature-grid">
-              {FEATURES.map(({ icon: Icon, label, title, body }, i) => (
+              {FEATURES.map(({ label, title, body }, i) => {
+                const Icon = FEATURE_ICONS[label];
+                return (
                 <article key={label} className="card feature arrive" style={{ ["--i" as string]: i % 3 }}>
                   <div className="feature-label">
                     <Icon />
@@ -270,7 +346,8 @@ export default function Landing() {
                   <h3>{title}</h3>
                   <p className="muted">{body}</p>
                 </article>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>

@@ -1,15 +1,18 @@
 """Account resolution. One provider per account for life: Google accounts never get a password and
 email accounts never get linked to Google."""
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import bcrypt
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app.models import AuthProvider, McpGrant, Subscription, User, Workspace, WorkspaceMember
+from app.models import ArtifactShare, AuthProvider, McpGrant, Subscription, User, Workspace, WorkspaceMember
 from app.services.plans import PLANS
+
+log = logging.getLogger(__name__)
 
 
 class IdentityError(Exception):
@@ -18,6 +21,11 @@ class IdentityError(Exception):
         self.code = code
         self.message = message
         self.status = status
+
+
+class HiddenEmailSignup(Exception):
+    """A new Apple account would be made from a hidden (relay) email: the person may already have an account under
+    their real one, which this address can't be matched to. Nothing was written; they are asked first."""
 
 
 @dataclass
@@ -48,6 +56,8 @@ def validate_password(password: str) -> None:
 def wrong_provider_error(user: User) -> IdentityError:
     if user.auth_provider == AuthProvider.GOOGLE:
         return IdentityError("wrong_provider", "This email uses Google sign in. Continue with Google.", 409)
+    if user.auth_provider == AuthProvider.APPLE:
+        return IdentityError("wrong_provider", "This email uses Apple sign in. Continue with Apple.", 409)
     return IdentityError("wrong_provider", "This email uses a password. Sign in with email instead.", 409)
 
 
@@ -57,12 +67,16 @@ def find_user(db: Session, email: str) -> User | None:
 
 def _ensure_active(user: User) -> None:
     if user.deleted_at or not user.is_active:
-        raise IdentityError("account_deleted", "This account was deleted. Contact support to restore it.", 403)
+        raise IdentityError("account_deleted", "This account was deleted.", 403)
 
 
-def _bootstrap_workspace(db: Session, user: User) -> None:
-    first = (user.name or user.email.split("@")[0]).split(" ")[0]
-    workspace = Workspace(name=f"{first}'s workspace", owner_id=user.id)
+def _bootstrap_workspace(db: Session, user: User, *, hidden_email: bool = False) -> None:
+    if user.name or not hidden_email:
+        first = (user.name or user.email.split("@")[0]).split(" ")[0]
+        workspace_name = f"{first}'s workspace"
+    else:
+        workspace_name = "My workspace"  # a hidden email's address is random letters, not something to call anyone
+    workspace = Workspace(name=workspace_name, owner_id=user.id)
     db.add(workspace)
     db.flush()
     db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
@@ -89,6 +103,47 @@ def resolve_or_create_google_user(
     db.add(user)
     db.flush()
     _bootstrap_workspace(db, user)
+    return Resolved(user, True)
+
+
+def resolve_or_create_apple_user(
+    db: Session,
+    *,
+    apple_id: str,
+    email: str | None,
+    name: str | None,
+    is_private_email: bool = False,
+    warn_hidden: bool = False,
+) -> Resolved:
+    """Sign in with Apple. Apple sends the email (and the name, on the device) only the first time: later sign ins are
+    found by Apple's id alone. One provider per account: an email that already signs in another way is refused. With
+    warn_hidden, a new account from a hidden email raises HiddenEmailSignup instead of being made."""
+    user = db.scalar(select(User).where(User.apple_id == apple_id))
+    if not user and email:
+        user = find_user(db, email)
+    if user:
+        _ensure_active(user)
+        if user.auth_provider != AuthProvider.APPLE:
+            raise wrong_provider_error(user)
+        user.apple_id = user.apple_id or apple_id
+        user.name = user.name or name
+        return Resolved(user, False)
+    if not email:
+        # A first sign in always carries the email; without one there is no account to make (Apple was told to
+        # forget us, or the token is not the first one): starting over in Settings → Apple ID fixes it.
+        raise IdentityError(
+            "apple_no_email",
+            "Apple didn't share an email for this account. In your iPhone's Settings, remove Notestack from Sign in with Apple, then try again.",
+            400,
+        )
+    if warn_hidden and is_private_email:
+        raise HiddenEmailSignup
+    # Whether Apple sent a name is the question when an account has none; the name itself stays out of the logs.
+    log.info("Apple sign up: name %s, email %s", "sent" if name else "missing", "hidden" if is_private_email else "shared")
+    user = User(email=normalize_email(email), name=name, auth_provider=AuthProvider.APPLE, apple_id=apple_id)
+    db.add(user)
+    db.flush()
+    _bootstrap_workspace(db, user, hidden_email=is_private_email)
     return Resolved(user, True)
 
 
@@ -130,6 +185,10 @@ def sign_out_everywhere(db: Session, user: User) -> None:
 
 
 def soft_delete(db: Session, user: User) -> None:
+    """Close the account now: signed out everywhere, and its public links stop working. Its data is removed for good
+    30 days later (services/account_purge.py)."""
     user.deleted_at = datetime.now(UTC)
     user.is_active = False
     sign_out_everywhere(db, user)
+    owned = select(Workspace.id).where(Workspace.owner_id == user.id)
+    db.execute(delete(ArtifactShare).where(ArtifactShare.workspace_id.in_(owned)))

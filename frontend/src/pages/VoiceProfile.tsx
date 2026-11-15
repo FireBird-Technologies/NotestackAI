@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { voiceApi } from "../api/endpoints";
-import type { Job, VoiceDesignInput, VoiceDesignPreview, VoiceState } from "../api/types";
+import { voiceApi } from "@notestack/shared/endpoints";
+import type { Job, VoiceDesignInput, VoiceDesignPreview, VoiceState } from "@notestack/shared/types";
 import { YourVoices } from "../components/voice/YourVoices";
 import { Dropdown } from "../components/Dropdown";
 import { ConfirmButton, errorMessage, JobProgress, Loading, Modal, Tabs } from "../components/ui";
@@ -171,10 +171,10 @@ function GenerateVoicePanel({
           ) : (
             <div className="vp-upgrade">
               <div>
-                <strong>Voice cloning is on the Writer and Studio plans</strong>
+                <strong>Voice cloning is not available on this plan</strong>
                 <p className="muted small">Record a couple of minutes and every audio overview is narrated by you.</p>
               </div>
-              <button className="btn btn-primary" onClick={() => openUpgrade("writer")}>
+              <button className="btn btn-primary" onClick={() => openUpgrade()}>
                 Upgrade to clone my voice
               </button>
             </div>
@@ -492,7 +492,7 @@ export default function VoiceProfile() {
             onClone={() => {
               setAdding(false); // the recorder opens in its own modal
               if (state.clone.allowed) setCloning(true);
-              else openUpgrade("writer");
+              else openUpgrade();
             }}
           />
         </Modal>

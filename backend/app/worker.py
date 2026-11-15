@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.chat_memory.organize import forget_orphans, organize_chat, rebuild_chat
@@ -47,11 +48,12 @@ from app.models import (
     Workspace,
     WorkspaceMember,
 )
-from app.pipeline import flashcards, generate, infographic, launchkit, media, quiz, report, slides
+from app.pipeline import compound_action, flashcards, generate, infographic, launchkit, media, quiz, report, slides
 from app.pipeline.generate import NothingToDo
 from app.pipeline.ingest import FeedNotFound, UnreadableFile, entry_from_upload, extract_article, ingest_source, store_entries
 from app.pipeline.memory import learn_from_message
 from app.services import launchpad, report_suggestions, tts, video_quota, video_status
+from app.services.account_purge import purge_deleted_accounts
 from app.services.email import email_service
 from app.services.email_verification import purge_old_codes
 from app.services.jobs import (
@@ -326,12 +328,18 @@ def handle_publish_post(db: Session, job: Job):
                 else f"Post {item.status}" if item else "Post deleted")
 
 
+def handle_compound_action(db: Session, job: Job):
+    result, message = compound_action.complete(db, job)
+    return Done(result, message)
+
+
 HANDLERS: dict[str, Callable[[Session, Job], object]] = {
     "ingest": handle_ingest,
     "import_url": handle_import_url,
     "import_upload": handle_import_upload,
     "topics": handle_topics,
     "publish_post": handle_publish_post,
+    "compound_action": handle_compound_action,
     "ideas": handle_ideas,
     "report_templates": handle_report_templates,
     "memory_update": handle_memory,
@@ -517,6 +525,8 @@ def update_email_batch(session_factory: Callable[[], Session] = SessionLocal) ->
 def daily_cleanup(session_factory: Callable[[], Session] = SessionLocal) -> None:
     with session_factory() as db:
         purge_old_codes(db)
+    with session_factory() as db:
+        purge_deleted_accounts(db)  # accounts deleted 30+ days ago: their data goes for good (no emails)
     sweep_orphan_uploads(session_factory)  # upload files whose record was deleted, and unfinished uploads
 
 
@@ -605,6 +615,10 @@ def run_loop(stop: threading.Event, worker_id: str | None = None) -> None:
             try:
                 with SessionLocal() as db:
                     job_id = claim_next(db, worker_id)
+            except OperationalError as exc:
+                # The database is out of reach (network, DNS, a restart): one line, and the next poll tries again.
+                log.warning("claim failed, database unreachable: %s", str(exc.orig or exc).splitlines()[0])
+                break
             except Exception:
                 log.exception("claim failed")
                 break

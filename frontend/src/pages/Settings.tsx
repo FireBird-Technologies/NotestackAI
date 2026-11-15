@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { authApi } from "../api/auth";
-import { tokens } from "../api/client";
-import { settingsApi, type SettingsPatch } from "../api/endpoints";
-import type { Settings as SettingsData } from "../api/types";
+import { authApi } from "@notestack/shared/auth";
+import { tokens } from "@notestack/shared/client";
+import { settingsApi, type SettingsPatch } from "@notestack/shared/endpoints";
+import type { Settings as SettingsData } from "@notestack/shared/types";
 import { ConnectedApps } from "../components/ConnectedApps";
+import { deletePlanWarning, managedElsewhere } from "@notestack/shared/billing";
 import { ConfirmButton, errorMessage, formatDate, Loading, PageHeader } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { useUpgrade } from "../hooks/useUpgrade";
@@ -48,6 +49,8 @@ export default function Settings() {
   const [sounds, setSounds] = useState(soundsEnabled);
   const { logout, signingOut } = useAuth();
   const upgrade = useUpgrade();
+  // A plan bought in the iPhone or Android app is managed only there (no Upgrade or Manage billing here).
+  const elsewhere = managedElsewhere(upgrade.status, "web");
 
   const hydrate = (d: SettingsData) => {
     setS(d);
@@ -89,7 +92,7 @@ export default function Settings() {
               <input className="input input-sm" value={name} onChange={(e) => setName(e.target.value)} onBlur={saveProfile} />
             </label>
             <p className="mono muted">
-              {s.user.email} · signed in with {s.user.auth_provider === "google" ? "Google" : "email and password"}
+              {s.user.email} · signed in with {s.user.auth_provider === "google" ? "Google" : s.user.auth_provider === "apple" ? "Apple" : "email and password"}
             </p>
             <label className="field">
               <span>Workspace name</span>
@@ -104,7 +107,7 @@ export default function Settings() {
           <Section title="Privacy and email">
             <label className="check">
               <input type="checkbox" checked={s.workspace.training_opt_in} onChange={(e) => save({ training_opt_in: e.target.checked }, "privacy")} />
-              Let Notestack use my generations to improve its prompts. Off by default; your posts are never shared.
+              Let Notestack use my generations to improve its prompts. Off by default.
             </label>
             <label className="check">
               <input type="checkbox" checked={s.workspace.allow_public_links} onChange={(e) => save({ allow_public_links: e.target.checked }, "privacy")} />
@@ -145,7 +148,20 @@ export default function Settings() {
               Refills on the 1st of every month.
               {u.videos_resets_at && ` Videos refill on ${formatDate(u.videos_resets_at)}.`}
             </p>
-            {s.billing_enabled && (
+            {s.billing_enabled && elsewhere ? (
+              // Bought in the iOS or Android app: only that store can change or cancel it
+              <p className="muted">
+                {elsewhere.text}
+                {elsewhere.url && (
+                  <>
+                    {" "}
+                    <a href={elsewhere.url} target="_blank" rel="noreferrer">
+                      Open my subscriptions
+                    </a>
+                  </>
+                )}
+              </p>
+            ) : s.billing_enabled && (
               <div className="row">
                 {upgrade.status?.can_upgrade && (
                   <button className="btn btn-primary btn-small" onClick={() => upgrade.openUpgrade()}>
@@ -163,12 +179,27 @@ export default function Settings() {
           </Section>
 
           <Section title="Account">
+            {deletePlanWarning(upgrade.status) && (
+              <p className="notice">
+                Deleting your account: {deletePlanWarning(upgrade.status)}
+                {upgrade.status?.billed_by === "app_store" && (
+                  <>
+                    {" "}
+                    {/* Apple's own page: opens the subscription list on an iPhone, iPad or Mac */}
+                    <a href="https://apps.apple.com/account/subscriptions" target="_blank" rel="noreferrer">
+                      Open my App Store subscriptions
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
             <div className="row">
               <button className="btn" onClick={logout} disabled={signingOut}>
                 Sign out everywhere
               </button>
               <ConfirmButton
                 confirmLabel="Delete account for good?"
+                busyLabel="Deleting account..."
                 className="btn btn-danger"
                 onConfirm={async () => {
                   await authApi.deleteAccount();

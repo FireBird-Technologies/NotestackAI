@@ -393,6 +393,9 @@ def import_upload(body: UploadImportIn, ctx: Ctx = Depends(get_ctx)):
     upload = ctx.db.scalar(select(Upload).where(Upload.id == body.upload_id, Upload.workspace_id == ctx.workspace.id))
     if not upload or upload.status != "complete":
         raise HTTPException(404, "Upload not found or not finished")
+    if (upload.size_bytes or 0) > settings.max_source_file_bytes:
+        storage.delete(upload.key)
+        raise HTTPException(413, f"Files can be up to {settings.max_source_file_bytes // (1024 * 1024)} MB.")
     _require_room(ctx)
     source = imports_source(ctx.db, ctx.workspace.id)
     ctx.db.commit()
@@ -576,7 +579,9 @@ def list_columns() -> tuple:
     return (Document.id, Document.title, Document.url, Document.path, Document.source_id, Document.created_at,
             Document.published_at, Document.evergreen_score,
             Document.metadata_json["words"].as_integer().label("words"),
-            Document.metadata_json["locked"].as_boolean().label("locked"), Source.title.label("source_title"))
+            Document.metadata_json["locked"].as_boolean().label("locked"),
+            Document.metadata_json["notebooklm"]["notebook_title"].as_string().label("notebook_title"),
+            Source.title.label("source_title"))
 
 
 def serialize_list_rows(db, rows) -> list[dict]:
@@ -587,7 +592,9 @@ def serialize_list_rows(db, rows) -> list[dict]:
         if uncounted else {}
     return [{
         "id": str(r.id), "title": r.title, "url": r.url, "path": r.path,
-        "source_id": str(r.source_id) if r.source_id else None, "source_title": r.source_title,
+        "source_id": str(r.source_id) if r.source_id else None,
+        "source_title": r.notebook_title or r.source_title,
+        "transferred_from_notebooklm": bool(r.notebook_title),
         "added_at": r.created_at.isoformat() if r.created_at else None,
         "published_at": r.published_at.isoformat() if r.published_at else None,
         "words": r.words or len((counted.get(r.id) or "").split()), "evergreen_score": r.evergreen_score,
