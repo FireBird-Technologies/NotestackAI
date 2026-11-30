@@ -341,8 +341,12 @@ class EmailService:
 
     # Broadcast
 
-    def send_blast_email(self, user_id: str, user_email: str, user_name: str | None, subject: str, body: str) -> bool:
+    def send_blast_email(self, user_id: str, user_email: str | None, user_name: str | None, subject: str,
+                         body: str) -> bool:
         """An update to everyone: a plain note (no card or logo), then a footer with the site and an unsubscribe link."""
+        if not (user_email or "").strip():
+            log.warning("update email skipped: user %s has no email", user_id)
+            return False
         first = (user_name or "").strip().split(" ")[0] or "there"
         site = settings.frontend_url.rstrip("/")
         site_label = site.split("://", 1)[-1]
