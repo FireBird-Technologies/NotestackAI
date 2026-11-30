@@ -521,7 +521,8 @@ def update_email_batch(session_factory: Callable[[], Session] = SessionLocal) ->
                 continue
             already = select(UpdateEmailSend.user_id).where(UpdateEmailSend.update_email_id == campaign.id)
             q = select(User).where(
-                User.is_active.is_(True), User.email_unsubscribed.is_(False), User.id.not_in(already)
+                User.is_active.is_(True), User.email_unsubscribed.is_(False), User.id.not_in(already),
+                User.email.is_not(None), User.email != "",  # some old rows have no email: nothing to send to
             )
             if campaign.user_filter != "all":
                 plans = {"paid": ["starter", "writer", "studio"]}.get(campaign.user_filter, [campaign.user_filter])
@@ -544,7 +545,7 @@ def update_email_batch(session_factory: Callable[[], Session] = SessionLocal) ->
                 if not first:
                     time.sleep(UPDATE_EMAIL_PACE)
                 first = False
-                still_wanted = bool(user and user.is_active and not user.email_unsubscribed)
+                still_wanted = bool(user and user.is_active and not user.email_unsubscribed and user.email)
                 ok = still_wanted and email_service.send_blast_email(
                     str(user.id), user.email, user.name, campaign.subject, campaign.body
                 )

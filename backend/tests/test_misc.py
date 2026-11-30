@@ -100,6 +100,37 @@ def test_update_email_failures_get_one_retry(session_factory, monkeypatch):
         assert {s.status for s in db.query(UpdateEmailSend)} == {"sent"}
 
 
+def test_update_email_without_address_is_not_sent(client):
+    before = len(ConsoleEmailProvider.sent)
+    assert not email_service.send_blast_email(str(uuid.uuid4()), None, None, "News", "We shipped it.")
+    assert not email_service.send_blast_email(str(uuid.uuid4()), "  ", None, "News", "We shipped it.")
+    assert len(ConsoleEmailProvider.sent) == before
+
+
+def test_update_email_skips_users_without_email(session_factory, monkeypatch):
+    from datetime import UTC, datetime
+
+    from app import worker
+    from app.models import UpdateEmail, UpdateEmailSend, User
+
+    monkeypatch.setattr(worker, "UPDATE_EMAIL_PACE", 0)
+    with session_factory() as db:
+        db.add_all([User(email="real@example.com", auth_provider="email"), User(email="", auth_provider="email")])
+        campaign = UpdateEmail(subject="News", body="We shipped it.", send_hour=datetime.now(UTC).hour, batch_size=10)
+        db.add(campaign)
+        db.commit()
+        campaign_id = campaign.id
+
+    sent_to = []
+    monkeypatch.setattr(worker.email_service, "send_blast_email", lambda uid, to, *rest: sent_to.append(to) or True)
+    worker.update_email_batch(session_factory)
+    with session_factory() as db:
+        campaign = db.get(UpdateEmail, campaign_id)
+        assert sent_to == ["real@example.com"]
+        assert (campaign.sent_count, campaign.failed_count, campaign.status) == (1, 0, "completed")
+        assert db.query(UpdateEmailSend).count() == 1
+
+
 def test_resend_rate_limit_waits_and_retries(monkeypatch):
     import resend
 
