@@ -186,6 +186,12 @@ class Settings(BaseSettings):
     # Share of archive answers scored by the LLM judge in the worker (relevance, faithfulness, false refusals).
     chat_judge_sample_rate: float = 0.2
 
+    # PostHog product analytics (app/observability/posthog_client.py): every signed-in user's actions, keyed by their
+    # user id, so the web app's sessions and the server's events land on one person. Empty key = off. Events carry ids,
+    # kinds and counts only, never what a writer wrote.
+    posthog_api_key: str = ""
+    posthog_host: str = "https://us.i.posthog.com"
+
     # Retrieval (docs/plan: post cards + long context). CHAT_ROUTER replaces the keyword prefetch / fast path with
     # tiers: Tier A puts the whole notebook in the prompt when it fits CHAT_FULL_NOTEBOOK_TOKENS, Tier B picks posts
     # with card + passage BM25 up to CHAT_EVIDENCE_TOKENS, Tier C is the research agent when neither is answered.

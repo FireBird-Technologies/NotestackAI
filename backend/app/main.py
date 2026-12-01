@@ -12,6 +12,7 @@ from app.config import settings
 from app.llm.languages import HEADER as APP_LANGUAGE_HEADER
 from app.llm.languages import use_app_language
 from app.llm.provider import configure_default
+from app.observability import analytics, posthog_client
 from app.routers import (
     artifacts,
     auth,
@@ -77,6 +78,7 @@ async def lifespan(app: FastAPI):
             await stack.enter_async_context(server.session_manager.run())
         yield
     stop.set()
+    posthog_client.shutdown()  # send the product analytics events still queued
 
 
 app = FastAPI(title="Notestack API", version="0.1.0", lifespan=lifespan)
@@ -110,13 +112,22 @@ async def request_id(request: Request, call_next):
             duration_ms=(time.perf_counter() - start) * 1000, exc=exc,
         )
 
+    def track(status: int) -> None:
+        # The signed-in user's action as a product analytics event (observability/analytics.py); never fails a request.
+        try:
+            analytics.record(request, status, (time.perf_counter() - start) * 1000)
+        except Exception:
+            log.warning("analytics event failed", exc_info=True)
+
     try:
         response = await call_next(request)
     except Exception as exc:  # unhandled: the server answers 500
         alert(500, exc)
+        track(500)
         raise
     if response.status_code >= 500:
         alert(response.status_code)
+    track(response.status_code)
     response.headers["x-request-id"] = rid
     log.info("%s %s %s %.0fms rid=%s", request.method, request.url.path, response.status_code,
              (time.perf_counter() - start) * 1000, rid)

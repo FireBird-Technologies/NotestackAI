@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import AuthProvider, User, Workspace, WorkspaceMember
+from app.observability import analytics
 
 _bearer = HTTPBearer(auto_error=False)
 _UNAUTHORIZED = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
@@ -77,11 +78,13 @@ def load_user_from_token(db: Session, token: str, expected_type: str = "access")
 
 
 def get_current_user(
-    creds: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)
+    request: Request, creds: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)
 ) -> User:
     if not creds:
         raise _UNAUTHORIZED
-    return load_user_from_token(db, creds.credentials)
+    user = load_user_from_token(db, creds.credentials)
+    analytics.note_user(request, user)  # who the request's product analytics event belongs to
+    return user
 
 
 def get_guest(
@@ -100,9 +103,10 @@ class Ctx:
     user: User
     workspace: Workspace
     db: Session
+    request: Request | None = None  # product analytics: what a handler learns joins the request's event
 
 
-def get_ctx(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Ctx:
+def get_ctx(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Ctx:
     """Current user plus their active workspace (first membership for now; team switching in Phase 4)."""
     workspace = db.scalar(
         select(Workspace)
@@ -113,7 +117,7 @@ def get_ctx(user: User = Depends(get_current_user), db: Session = Depends(get_db
     )
     if not workspace:
         raise HTTPException(status.HTTP_409_CONFLICT, "No workspace for user")
-    return Ctx(user=user, workspace=workspace, db=db)
+    return Ctx(user=user, workspace=workspace, db=db, request=request)
 
 
 ACCOUNT_REQUIRED = {"code": "account_required", "message": "Create a free account to use this."}

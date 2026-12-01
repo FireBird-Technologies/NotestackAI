@@ -27,7 +27,11 @@ The database is Neon. The frontend is on Cloudflare Pages.
    `https://notestackai.pages.dev`. The same `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are used for Google
    sign-in and external Google Workspace MCP. On that Web application client, select **Use this client for an
    AI-powered agent** and add both callback URIs.
-7. **Other protected MCP servers**: standards-compatible servers are discovered automatically. If a server supports
+7. **Product analytics (PostHog, optional)**: create a project at posthog.com and copy its project API key
+   (`phc_...`). In `backend/.env` set `POSTHOG_API_KEY=phc_...` (and `POSTHOG_HOST=https://eu.i.posthog.com` for an EU
+   project), then run `update.sh`. In Cloudflare Pages set `VITE_POSTHOG_KEY` to the same key (and `VITE_POSTHOG_HOST`
+   for EU), then retry the deployment. With no key, nothing is sent. See `deploy/ANALYTICS.md`.
+8. **Other protected MCP servers**: standards-compatible servers are discovered automatically. If a server supports
    Client ID Metadata Documents, set `OUTBOUND_MCP_CLIENT_METADATA_URL` to the public URL
    `https://api.notestack.ai/api/outbound-mcp/oauth/client-metadata`. For a provider requiring pre-registration, set
    `OUTBOUND_MCP_OAUTH_CLIENTS_JSON` to a JSON list keyed by exact `issuer` and `resource`; see `app/config.py` for the

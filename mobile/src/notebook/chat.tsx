@@ -268,7 +268,7 @@ export function ChatTab({ notebook, chatId, onStarted, onNextStep, onNeedPosts }
         }
       }
       // "Create a report": its settings open now, as on the web (after the stream, so the switch can't cut it short).
-      if (last) guestLimitReached();
+      if (last) guestLimitReached("chat_messages");
       else if (action) onNextStep(action.artifact, action.settings);
     }
   };

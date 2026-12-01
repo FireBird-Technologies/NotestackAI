@@ -28,11 +28,13 @@ import Connector from "./pages/Connector";
 import Welcome from "./pages/Welcome";
 import { SupportWidget } from "./components/support/SupportWidget";
 import StartRoute from "./pages/StartRoute";
+import RouteTracker from "./components/RouteTracker";
 import { ClaudePage, DeleteAccountPage, PrivacyPolicy, SupportPage, TermsOfService } from "./pages/Legal";
 
 export default function App() {
   return (
     <>
+    <RouteTracker />
     <Routes>
       <Route path="/" element={<Landing />} />
       {/* The pricing page is gone: old links land on the homepage's pricing section */}

@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { useAuth } from "@/account/auth";
 import { planQuery } from "@/account/plan";
 import { isMaking } from "@/artifacts/making";
+import { track } from "@/lib/analytics";
 import { mobilePlatform } from "@/lib/platform";
 
 /** A guest has just used the last of something: the sign up sheet opens (account/upgrade.tsx). */
@@ -19,7 +20,9 @@ const METER: Record<string, string> = {
   voice_design: "voice_designs",
 };
 
-export function guestLimitReached() {
+/** `limit`: what ran out (a meter such as chat_messages or reports), for analytics. */
+export function guestLimitReached(limit: string) {
+  track("guest_limit_hit", { limit });
   mobilePlatform.emit(GUEST_LIMIT_EVENT);
 }
 
@@ -29,7 +32,7 @@ export async function checkGuestLimit(queryClient: QueryClient, type: string) {
   if (status?.plan.id !== "guest") return; // a guest who subscribed has that plan's limits
   const key = METER[type] ?? "study_items";
   const meter = [...status.meters, ...status.more_meters].find((m) => m.key === key);
-  if (meter && meter.limit >= 0 && meter.used >= meter.limit) guestLimitReached();
+  if (meter && meter.limit >= 0 && meter.used >= meter.limit) guestLimitReached(key);
 }
 
 /** Watches a list of made things: when one a guest was waiting on is ready, and it was the last of its kind, says so. */

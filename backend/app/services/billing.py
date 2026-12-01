@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Artifact, CalendarItem, Document, Notebook, Source, Subscription, User, VoiceProfile, Workspace
+from app.observability import posthog_client as ph
 from app.services.plans import GUEST_PLAN, PLANS, Plan, effective_plan, next_plan, plan_dict
 from app.services.usage import plan_usage
 from app.services.video_quota import sync_video_quota, video_usage
@@ -215,6 +216,7 @@ def apply_subscription(db: Session, workspace_id, *, plan: str, status: str, pro
     sub = db.query(Subscription).filter_by(workspace_id=workspace_id).one_or_none()
     workspace = db.get(Workspace, workspace_id)
     before = effective_plan(db, workspace).indexed_posts if workspace else None
+    old_plan = sub.plan if sub else "free"
     if not sub:
         sub = Subscription(workspace_id=workspace_id)
         db.add(sub)
@@ -223,11 +225,27 @@ def apply_subscription(db: Session, workspace_id, *, plan: str, status: str, pro
     sub.provider_subscription_id = subscription_id or sub.provider_subscription_id
     sub.current_period_end = current_period_end
     db.commit()
+    track_plan_change(workspace.owner_id if workspace else None, old_plan, plan, provider=provider, status=status)
     if workspace:
         sync_video_quota(db, workspace)
     if workspace and effective_plan(db, workspace).indexed_posts != before:
         resync_sources(db, workspace_id)
     return sub
+
+
+def track_plan_change(owner_id, old_plan: str | None, new_plan: str, *, provider: str | None, status: str) -> None:
+    """subscription_started / _changed / _canceled for the workspace owner, and their plan as a person property."""
+    old_plan = old_plan or "free"
+    if not owner_id or old_plan == new_plan:
+        return
+    if old_plan == "free":
+        event = "subscription_started"
+    elif new_plan == "free":
+        event = "subscription_canceled"
+    else:
+        event = "subscription_changed"
+    ph.capture(owner_id, event, {"plan": new_plan, "previous_plan": old_plan, "provider": provider, "status": status},
+               set={"plan": new_plan}, set_once={"first_paid_at": ph.now_iso()} if new_plan != "free" else None)
 
 
 def end_subscriptions(db: Session, user: User) -> None:

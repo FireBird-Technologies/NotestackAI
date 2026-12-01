@@ -28,6 +28,7 @@ from app.auth import (
 from app.config import settings
 from app.db import get_db
 from app.models import AuthProvider, SocialAccount, User, VerificationPurpose, Workspace
+from app.observability import posthog_client as ph
 from app.services import apple_auth as apple
 from app.services import auth_identity as ident
 from app.services import email_verification as ev
@@ -70,7 +71,20 @@ def _serialize_user(user: User) -> dict:
 FEEDBACK_EMAIL_DELAY = timedelta(hours=2)  # a new sign-up hears from the developer this long after signing up
 
 
-def _record_login(db: Session, user: User, created: bool) -> None:
+def _track_login(user: User, created: bool, guest: User | None = None) -> None:
+    """Sign up, sign in, or a guest making an account, as product analytics (the person's id is the user id)."""
+    method = user.auth_provider.value
+    person = {"email": user.email, "name": user.name, "auth_provider": method, "is_guest": False}
+    now = ph.now_iso()
+    if guest is not None:
+        ph.capture(user.id, "guest_converted", {"method": method, "same_account": guest.id == user.id,
+                                                "guest_id": str(guest.id)}, set=person)
+    ph.capture(user.id, "user_signed_up" if created else "user_logged_in", {"method": method}, set=person,
+               set_once={"signup_at": now, "signup_method": method} if created else None)
+
+
+def _record_login(db: Session, user: User, created: bool, guest: User | None = None) -> None:
+    _track_login(user, created, guest)
     user.last_login_at = datetime.now(UTC)
     # A fresh sign-up: one email, the developer's feedback request, scheduled for later (welcome_email_sent_at marks
     # that it is scheduled, so nobody gets it twice and existing users get nothing).
@@ -89,8 +103,8 @@ def _login_result(user: User, created: bool) -> dict:
     }
 
 
-def _finalize_login(db: Session, user: User, created: bool) -> dict:
-    _record_login(db, user, created)
+def _finalize_login(db: Session, user: User, created: bool, guest: User | None = None) -> dict:
+    _record_login(db, user, created, guest)
     return _login_result(user, created)
 
 
@@ -109,6 +123,10 @@ def guest_login(body: GuestIn, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(403, {"code": "guest_unavailable", "message": "Create a free account to continue."})
     opened = guests.open_guest(db, device_id=str(body.device_id), device_token=body.device_token,
                                ip=guests.client_ip(request))
+    ph.capture(opened.user.id, "guest_started" if opened.created else "guest_resumed",
+               {"client": request.headers.get("x-client-platform"), "allowance": opened.allowance},
+               set={"is_guest": True, "auth_provider": "guest"},
+               set_once={"signup_at": ph.now_iso(), "signup_method": "guest"} if opened.created else None)
     return {**_login_result(opened.user, opened.created), "allowance": opened.allowance, "verified": opened.verified}
 
 
@@ -144,7 +162,7 @@ def google_login(body: GoogleIn, db: Session = Depends(get_db), guest: User | No
         )
     except ident.IdentityError as exc:
         raise _err(exc) from exc
-    return _finalize_login(db, resolved.user, resolved.created)
+    return _finalize_login(db, resolved.user, resolved.created, guest)
 
 
 def _safe_next(path: str | None) -> str:
@@ -363,7 +381,7 @@ def apple_login(body: AppleIn, db: Session = Depends(get_db), guest: User | None
     except ident.IdentityError as exc:
         raise _err(exc) from exc
     _keep_apple_token(resolved.user, body.authorization_code, audience)
-    return _finalize_login(db, resolved.user, resolved.created)
+    return _finalize_login(db, resolved.user, resolved.created, guest)
 
 
 class AppleConfirmIn(BaseModel):
@@ -388,7 +406,7 @@ def apple_confirm(body: AppleConfirmIn, db: Session = Depends(get_db), guest: Us
         db.rollback()
         raise _err(exc) from exc
     _keep_apple_token(resolved.user, decrypt(saved["code"]), saved["client_id"], saved["redirect_uri"])
-    return _finalize_login(db, resolved.user, resolved.created)
+    return _finalize_login(db, resolved.user, resolved.created, guest)
 
 
 @router.post("/apple/decline")
@@ -562,7 +580,7 @@ def register_verify(body: CodeIn, db: Session = Depends(get_db), guest: User | N
     except (ident.IdentityError, ev.VerificationError) as exc:
         raise _err(exc) from exc
     ev.clear_codes(db, email, VerificationPurpose.SIGNUP)
-    return _finalize_login(db, user, True)
+    return _finalize_login(db, user, True, guest)
 
 
 @router.post("/email/register/resend")

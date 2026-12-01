@@ -11,6 +11,7 @@ import { cardClick, ViewButton } from "./cardActions";
 import { ChevronIcon, DownloadIcon, ImageIcon, MarkdownIcon, PdfIcon, RetryIcon, TrashIcon } from "./icons/Icons";
 import { FloatingMenu, useMenu } from "./SlideDeck";
 import { accentOf, ACCENTS, clamp, CORE, DETAIL_ORBIT, ease, hashSeed, LABEL_PX, mapOutline, mapSvg, MAX_SCALE, MIN_ROOT, mindConstellationTitle, place, type Placed, RADIUS, ramp, seeded, type Shape, shapeFor, SHAPES, TOPIC_ORBIT, wrap } from "@notestack/shared/mindLayout";
+import { track } from "../lib/analytics";
 
 export { SHAPES, shapeFor, type Shape } from "@notestack/shared/mindLayout";
 
@@ -678,6 +679,7 @@ type MapFormat = "md" | "png" | "pdf";
 /** Saves the map as a file: its outline, its points and details as a PDF, or its picture as a PNG. */
 async function downloadMap(format: MapFormat, title: string, root: MindNode, id: string) {
   const name = title.replace(/[^\w\- ]+/g, "").trim().slice(0, 80) || "Mind Constellation";
+  track("artifact_download", { format, artifact_type: "mind_map" });
   if (format === "md") return saveBlob(new Blob([mapOutline(title, root)], { type: "text/markdown" }), `${name}.md`);
   if (format === "pdf") return saveBlob(await artifactsApi.mindMapPdf(id), `${name}.pdf`);
   const canvas = await mapCanvas(title, root, id);

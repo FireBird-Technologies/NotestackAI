@@ -65,6 +65,10 @@ services:
       # The browser calls /api on :5173 and Vite proxies it to the api service (in-network name).
       VITE_API_PROXY: http://api:8000
       VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Product analytics in local dev: off unless a key is given and VITE_POSTHOG_DEV=on (src/lib/analytics.ts).
+      VITE_POSTHOG_KEY: ${POSTHOG_API_KEY:-}
+      VITE_POSTHOG_HOST: ${POSTHOG_HOST:-}
+      VITE_POSTHOG_DEV: ${VITE_POSTHOG_DEV:-}
     # packages/ holds @notestack/shared, linked from frontend/package.json as file:../packages/shared.
     volumes: ["./frontend:/app", "/app/node_modules", "./packages:/packages"]
     ports: ["5173:5173"]

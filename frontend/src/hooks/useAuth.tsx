@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { authApi, type LoginResult, type User } from "@notestack/shared/auth";
 import { ACCESS_KEY, ApiError, SESSION_EXPIRED_EVENT, tokens } from "@notestack/shared/client";
 import { clearSourceCache } from "../components/video/sourceCache";
+import { identify, resetAnalytics, track } from "../lib/analytics";
 
 type AuthState = {
   user: User | null;
@@ -35,7 +36,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
+  // Every way in (a restored session, sign in, sign up) ends here: from now on this browser's activity is the user's.
+  useEffect(() => {
+    if (user) identify(user);
+  }, [user]);
+
   const expire = useCallback(() => {
+    resetAnalytics();
     tokens.clear();
     clearSourceCache();
     setUser(null);
@@ -77,6 +84,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const complete = useCallback((result: LoginResult) => {
     tokens.set(result.access_token, result.refresh_token);
     clearSourceCache();
+    identify(result.user); // ahead of the effect above, so this event is the account's
+    track(result.created ? "sign_up" : "login", { method: result.user.auth_provider });
     setUser(result.user);
   }, []);
 
@@ -92,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await Promise.race([authApi.logout(access).catch(() => undefined), timeout]);
       }
     } finally {
+      resetAnalytics(); // the next person on this browser is a new visitor
       // Navigate in the same batch as clearing the user so AppShell never sees a signed out render.
       navigate("/", { replace: true });
       setUser(null);

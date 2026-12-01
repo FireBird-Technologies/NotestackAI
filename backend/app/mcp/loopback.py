@@ -87,8 +87,10 @@ async def call(method: str, path: str, access: AccessToken, *, params: dict | No
     from app.main import app  # late: main mounts the MCP server, which imports this module
 
     transport = httpx.ASGITransport(app=app)
+    # X-Notestack-Client: product analytics records these actions as done through an MCP app (ChatGPT, Claude).
+    headers = {"Authorization": f"Bearer {token}", "X-Notestack-Client": "mcp"}
     async with httpx.AsyncClient(transport=transport, base_url="http://notestack.internal", timeout=timeout) as c:
-        resp = await c.request(method, path, params=params, json=json, headers={"Authorization": f"Bearer {token}"})
+        resp = await c.request(method, path, params=params, json=json, headers=headers)
     if resp.status_code >= 400:
         try:
             detail = resp.json().get("detail", resp.text)

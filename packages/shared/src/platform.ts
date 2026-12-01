@@ -14,6 +14,8 @@ export type Platform = {
   emit(event: string, detail?: unknown): void;
   /** A fetch whose responses can be read as a stream (streamSSE needs res.body). */
   fetch: typeof fetch;
+  /** Extra headers for every API request, such as the web app's product analytics session (X-POSTHOG-SESSION-ID). */
+  headers?: () => Record<string, string>;
 };
 
 let current: Platform | null = null;
