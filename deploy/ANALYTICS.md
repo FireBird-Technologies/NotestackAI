@@ -56,7 +56,7 @@ Every event has `source` (`web`, `mobile`, `mcp`), and the API's events also hav
 | Area | Events |
 |---|---|
 | Account | `user_signed_up`, `user_logged_in`, `user_logged_out`, `account_deleted`, `guest_started`, `guest_resumed`, `guest_converted` |
-| Notebooks | `notebook_created` (`from`: new / topic), `notebook_updated`, `notebook_deleted`, `notebook_archive_opened`, `notebook_posts_added`, `notebook_post_removed` |
+| Notebooks | `notebook_created` (`from`: new / topic), `notebook_updated`, `notebook_deleted`, `notebook_posts_added`, `notebook_post_removed` |
 | Sources | `source_added` (`kind`: feed / url / file / notebooklm), `source_synced`, `source_removed`, `post_deleted`, `import_completed`, `import_failed` |
 | Chat | `chat_message_sent` (`is_new_chat`, `is_retry`, `asked_from`), `chat_answer_rated`, `chat_deleted` |
 | Artifacts (all carry `artifact_type`: report, quiz, flashcards, mind_map, infographic, slide_deck, audio_overview, video, ...) | `artifact_generated` (`via: chat` when the chat started it), `artifact_completed`, `artifact_failed` (`duration_s`), `artifact_edited`, `artifact_rated`, `artifact_retried`, `artifact_deleted`, `slide_deck_edited`, `report_block_added`, `report_block_removed` |

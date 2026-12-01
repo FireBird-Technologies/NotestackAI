@@ -51,7 +51,7 @@ EVENTS: dict[tuple[str, str], str | None] = {
     # Notebooks
     ("POST", "/api/notebooks"): "notebook_created",
     ("POST", "/api/notebooks/from-topic/{topic_id}"): "notebook_created",
-    ("POST", "/api/notebooks/archive"): "notebook_archive_opened",
+    ("POST", "/api/notebooks/archive"): None,  # the app makes sure "All posts" exists on every Notebooks page load
     ("PATCH", "/api/notebooks/{notebook_id}"): "notebook_updated",
     ("DELETE", "/api/notebooks/{notebook_id}"): "notebook_deleted",
     ("POST", "/api/notebooks/{notebook_id}/documents"): "notebook_posts_added",
@@ -70,7 +70,7 @@ EVENTS: dict[tuple[str, str], str | None] = {
     ("DELETE", "/api/artifacts/{artifact_id}"): "artifact_deleted",
     ("POST", "/api/artifacts/{artifact_id}/retry"): "artifact_retried",
     ("POST", "/api/artifacts/{artifact_id}/render"): "artifact_rendered",
-    ("POST", "/api/reports/suggest"): "report_templates_suggested",
+    ("POST", "/api/reports/suggest"): None,  # fetched ahead by the app; opening the dialog is studio_option_open
     ("POST", "/api/reports/{artifact_id}/blocks"): "report_block_added",
     ("DELETE", "/api/reports/{artifact_id}/blocks/{block_id}"): "report_block_removed",
     # Sharing
@@ -81,7 +81,7 @@ EVENTS: dict[tuple[str, str], str | None] = {
     ("POST", "/api/videos"): "video_created",
     ("POST", "/api/videos/batch"): "video_created",
     ("POST", "/api/videos/upload"): "video_uploaded",
-    ("POST", "/api/videos/focus-topics"): "video_focus_topics_requested",
+    ("POST", "/api/videos/focus-topics"): None,  # fetched ahead by the video dialog
     ("POST", "/api/videos/widget-status"): None,  # polling
     ("DELETE", "/api/videos/{artifact_id}"): "video_deleted",
     ("POST", "/api/videos/{artifact_id}/script/approve"): "video_script_approved",
