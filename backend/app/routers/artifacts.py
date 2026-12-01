@@ -3,7 +3,7 @@ import re
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
@@ -12,6 +12,7 @@ from app.config import settings
 from app.infographics.image import ImageUnavailable, render_png
 from app.infographics.themes import theme_id
 from app.models import Artifact, ArtifactFeedback, CalendarItem, Chat, Document, Job, Notebook, UserSavedVoice
+from app.observability.analytics import annotate, annotate_missing
 from app.routers.notebooks import ensure_archive_notebook
 from app.services import artifact_feedback, guests
 from app.services.artifacts import latest_jobs, serialize_artifact, start_artifact
@@ -108,6 +109,7 @@ def get_artifact_or_404(ctx: Ctx, artifact_id: uuid.UUID) -> Artifact:
     a = ctx.db.scalar(select(Artifact).where(Artifact.id == artifact_id, Artifact.workspace_id == ctx.workspace.id))
     if not a:
         raise HTTPException(404, "Artifact not found")
+    annotate_missing(ctx.request, artifact_type=a.type)  # an edit, share or delete event says what kind of artifact it was
     return a
 
 
@@ -133,8 +135,10 @@ def _target_title(ctx: Ctx, notebook_id: uuid.UUID | None, document_id: uuid.UUI
 
 
 @router.post("/generate")
-def generate(body: GenerateIn, ctx: Ctx = Depends(get_ctx)):
+def generate(body: GenerateIn, ctx: Ctx = Depends(get_ctx), request: Request = None):
     """One entry point for every generated artifact."""
+    annotate(request, artifact_type=body.type, notebook_id=str(body.notebook_id) if body.notebook_id else None,
+             from_post=bool(body.document_id), from_archive=body.archive)
     if body.archive and not body.notebook_id and not body.document_id:
         body.notebook_id = ensure_archive_notebook(ctx).id
     params: dict = {}

@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 
-import { identifyUser, track } from "@/lib/analytics";
+import { identifyUser, setGuest, track } from "@/lib/analytics";
 import { openGuest, verifyLater } from "@/account/guest";
 import { guestHasPlan, noteGuestPlanLeft } from "@/account/guest-plan";
 import { on } from "@/lib/platform";
@@ -105,6 +105,9 @@ export function AuthProvider({ children, onSignOut }: { children: ReactNode; onS
 
   const isGuest = Boolean(user?.is_guest);
   useEffect(() => {
+    if (userId) setGuest(isGuest); // a restored session too, so guests stay apart in analytics
+  }, [userId, isGuest]);
+  useEffect(() => {
     if (isGuest) void verifyLater();
   }, [isGuest]);
 
@@ -121,7 +124,15 @@ export function AuthProvider({ children, onSignOut }: { children: ReactNode; onS
     setRestoreError(null);
     setUser(result.user);
     identifyUser(result.user.id); // ahead of the effect above, so this event carries the account
-    if (!result.user.is_guest) track(result.created ? "sign_up" : "login", { method: result.user.auth_provider });
+    setGuest(Boolean(result.user.is_guest));
+    if (result.user.is_guest) {
+      if (result.created) track("guest_start");
+    } else {
+      if (was?.is_guest) {
+        track("guest_convert", { method: result.user.auth_provider, same_account: was.id === result.user.id });
+      }
+      track(result.created ? "sign_up" : "login", { method: result.user.auth_provider });
+    }
   }, [onSignOut, queryClient]);
 
   const continueAsGuest = useCallback(async () => {

@@ -10,9 +10,11 @@ import "./styles/pages.css";
 import "./styles/upgrade.css";
 import "./styles/support.css";
 import "./styles/videos.css";
+import { initAnalytics } from "./lib/analytics";
 import { installClickSounds } from "./lib/sound";
 import { webPlatform } from "./platform";
 
+initAnalytics(); // before the first render and request, so the first page view and API call carry the session
 configurePlatform(webPlatform);
 installClickSounds();
 

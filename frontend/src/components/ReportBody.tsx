@@ -7,6 +7,7 @@ import { artifactsApi } from "@notestack/shared/endpoints";
 import { reportMarkdown } from "./ReportView";
 import { FloatingMenu, useMenu } from "./SlideDeck";
 import { errorMessage } from "./ui";
+import { track } from "../lib/analytics";
 
 /** What a finished report shows in a card: its format and size, and a way in or out to share it. */
 export function ReportBody({ artifact }: { artifact: Artifact }) {
@@ -35,6 +36,7 @@ export function ReportBody({ artifact }: { artifact: Artifact }) {
     setError(null);
     try {
       save(await artifactsApi.reportPdf(artifact.id), `${name}.pdf`);
+      track("artifact_download", { format: "pdf", artifact_type: "report" });
     } catch (e) {
       setError(errorMessage(e, "The PDF could not be made. Try again."));
     } finally {

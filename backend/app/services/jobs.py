@@ -19,6 +19,7 @@ from app.config import settings
 from app.llm.languages import PARAM as APP_LANGUAGE_PARAM
 from app.llm.languages import app_language, app_language_name
 from app.models import Job, UsageEvent
+from app.observability import posthog_client as ph
 
 TERMINAL = {"done", "failed"}
 
@@ -132,6 +133,7 @@ def update_job(
     result: dict | None = None,
 ) -> None:
     """Every update is also a heartbeat, so a job that keeps reporting is never treated as stale."""
+    finishing = bool(status in TERMINAL and job.status not in TERMINAL)
     if status:
         job.status = status
         if status in TERMINAL:
@@ -147,6 +149,42 @@ def update_job(
         job.result = result
     job.heartbeat_at = utcnow()
     db.commit()
+    if finishing:
+        track_finished(db, job)
+
+
+# Jobs whose end the user is waiting on, recorded as product analytics: what they generated or imported.
+IMPORT_KINDS = {"ingest", "import_url", "import_upload", "import_notebooklm"}
+
+
+def track_finished(db: Session, job: Job) -> None:
+    """artifact_completed / artifact_failed (or import_*) for the workspace owner. Never fails the job."""
+    if not ph.configured() or not (job.artifact_id or job.kind in IMPORT_KINDS):
+        return
+    try:
+        from app.models import Artifact, Workspace
+
+        owner = db.scalar(select(Workspace.owner_id).where(Workspace.id == job.workspace_id))
+        ok = job.status == "done"
+        started = job.created_at
+        props = {
+            "job_kind": job.kind,
+            "job_id": str(job.id),
+            "attempts": job.attempts,
+            "duration_s": round((utcnow() - started).total_seconds()) if started else None,
+        }
+        if job.artifact_id:
+            artifact_type = db.scalar(select(Artifact.type).where(Artifact.id == job.artifact_id))
+            props |= {"artifact_id": str(job.artifact_id), "artifact_type": artifact_type}
+            event = "artifact_completed" if ok else "artifact_failed"
+        else:
+            event = "import_completed" if ok else "import_failed"
+        if not ok:
+            props["error_message"] = (job.message or "")[:200]  # our own message, not the writer's text
+        ph.capture(owner, event, props, set_once={"first_artifact_completed_at": ph.now_iso()}
+                   if ok and job.artifact_id else None)
+    except Exception:
+        db.rollback()
 
 
 # Consumer side (worker)

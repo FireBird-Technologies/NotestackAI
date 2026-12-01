@@ -20,6 +20,9 @@ import * as SecureStore from "expo-secure-store";
 type Events = {
   sign_up: { method: string };
   login: { method: string };
+  guest_start: undefined; // "Continue as guest" opened a new guest (iOS)
+  guest_convert: { method: string; same_account: boolean }; // a guest made or signed in to an account
+  guest_limit_hit: { limit: string }; // a guest used the last of something: the sign up sheet opens
   onboarding_skip: undefined;
   onboarding_complete: { post_count: number };
   notebook_create: { from: "onboarding" | "manual" };
@@ -41,6 +44,7 @@ const BUILD_SENDS = process.env.EXPO_PUBLIC_ANALYTICS === "on";
 let enabled: boolean | null = null;
 let userId: string | null = null;
 let plan: string | null = null;
+let guest: boolean | null = null;
 
 /** Analytics never gets in the way of the app: whatever fails here, sync or async, is dropped. */
 function quietly(call: () => Promise<unknown> | void): void {
@@ -79,6 +83,7 @@ export function setAnalyticsEnabled(on: boolean): void {
     // Off: forget who this is first. On again: the account signed in now, with no restart needed.
     await setUserId(analytics, on ? userId : null);
     if (on && plan) await setUserProperty(analytics, "plan", plan);
+    if (on && guest !== null) await setUserProperty(analytics, "is_guest", guest ? "true" : "false");
     await setAnalyticsCollectionEnabled(analytics, on);
   });
 }
@@ -87,8 +92,18 @@ export function setAnalyticsEnabled(on: boolean): void {
 export function identifyUser(id: string | null): void {
   if (id === userId) return;
   userId = id;
-  if (id === null) plan = null;
+  if (id === null) {
+    plan = null;
+    guest = null;
+  }
   if (sending()) quietly(() => setUserId(getAnalytics(), id));
+}
+
+/** Whether the signed-in account is an iOS guest (no account yet), so guests can be told apart in reports. */
+export function setGuest(next: boolean): void {
+  if (next === guest) return;
+  guest = next;
+  if (sending()) quietly(() => setUserProperty(getAnalytics(), "is_guest", next ? "true" : "false"));
 }
 
 export function setPlan(next: string): void {

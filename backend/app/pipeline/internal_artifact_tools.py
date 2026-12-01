@@ -12,6 +12,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.infographics.themes import theme_id as infographic_theme_id
 from app.models import Notebook, Workspace
+from app.observability import posthog_client as ph
 from app.services import guests
 from app.services.artifacts import start_artifact
 from app.services.usage import check_limit
@@ -20,6 +21,17 @@ from app.slides.themes import theme_id as slide_theme_id
 TRANSFERABLE_ARTIFACTS = frozenset({
     "quiz", "flashcards", "report", "infographic", "slide_deck", "mind_map",
 })
+
+
+def _track_started(db, workspace_id: uuid.UUID, artifact) -> None:
+    """An artifact the chat started ("make a quiz on pricing"), as product analytics like one made from Studio."""
+    if not ph.configured():
+        return
+    owner = db.scalar(select(Workspace.owner_id).where(Workspace.id == workspace_id))
+    ph.capture(owner, "artifact_generated", {"artifact_type": artifact.type, "artifact_id": str(artifact.id),
+                                             "notebook_id": str(artifact.notebook_id) if artifact.notebook_id else None,
+                                             "via": "chat", "success": True},
+               set_once={"first_artifact_at": ph.now_iso()})
 
 
 def artifact_url(artifact_id: uuid.UUID) -> str:
@@ -61,6 +73,7 @@ def start_flashcards(
             },
             job_kind="flashcards",
         )
+        _track_started(db, workspace_id, artifact)
         return {
             "id": str(artifact.id),
             "type": "flashcards",
@@ -106,6 +119,7 @@ def start_quiz(
             },
             job_kind="quiz",
         )
+        _track_started(db, workspace_id, artifact)
         return {
             "id": str(artifact.id),
             "type": "quiz",
@@ -195,6 +209,7 @@ def start_from_chat(
             params=params,
             job_kind=artifact_type,
         )
+        _track_started(db, workspace_id, artifact)
         return {
             "id": str(artifact.id),
             "type": artifact_type,
