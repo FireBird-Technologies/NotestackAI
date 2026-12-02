@@ -4,7 +4,7 @@ import { docsApi, notebooksApi } from "@notestack/shared/endpoints";
 import type { Doc, NotebookSummary } from "@notestack/shared/types";
 import { DocPicker } from "../components/DocPicker";
 import { PlanetIcon } from "../components/icons/Icons";
-import { ConfirmButton, errorMessage, formatDate, Loading, Modal, PageHeader } from "../components/ui";
+import { ConfirmDeleteModal, errorMessage, formatDate, Loading, Modal, PageHeader } from "../components/ui";
 
 /** New notebook: the post picker is open by default; typing a topic can instead find and pre-select matching posts. */
 export function NewNotebookModal({ onClose, initialDocs = [] }: { onClose: () => void; initialDocs?: string[] }) {
@@ -92,8 +92,9 @@ export function NewNotebookModal({ onClose, initialDocs = [] }: { onClose: () =>
   );
 }
 
-function CardMenu({ onRename, onDelete }: { onRename: () => void; onDelete: () => Promise<void> }) {
+function CardMenu({ title, onRename, onDelete }: { title: string; onRename: () => void; onDelete: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   return (
     <div className="card-menu">
       <button type="button" className="icon-btn" aria-label="Notebook options" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -110,8 +111,20 @@ function CardMenu({ onRename, onDelete }: { onRename: () => void; onDelete: () =
           >
             Rename
           </button>
-          <ConfirmButton onConfirm={onDelete}>Delete</ConfirmButton>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              setOpen(false);
+              setDeleting(true);
+            }}
+          >
+            Delete
+          </button>
         </div>
+      )}
+      {deleting && (
+        <ConfirmDeleteModal heading="Delete notebook?" name={title} onCancel={() => setDeleting(false)} onConfirm={onDelete} />
       )}
     </div>
   );
@@ -154,8 +167,18 @@ export default function Notebooks() {
                   load();
                 }}
               >
-                <input className="input input-sm" autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label="Notebook title" />
+                <input
+                  className="input input-sm"
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => e.key === "Escape" && setRenaming(null)}
+                  aria-label="Notebook title"
+                />
                 <button className="btn btn-small btn-primary">Save</button>
+                <button type="button" className="btn btn-small" onClick={() => setRenaming(null)}>
+                  Cancel
+                </button>
               </form>
             ) : (
               <Link to={`/app/notebooks/${n.id}`} className="nb-card-link">
@@ -171,6 +194,7 @@ export default function Notebooks() {
             )}
             {!n.is_archive && renaming !== n.id && (
               <CardMenu
+                title={n.title}
                 onRename={() => {
                   setRenaming(n.id);
                   setName(n.title);
