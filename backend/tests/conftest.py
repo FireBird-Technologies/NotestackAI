@@ -117,6 +117,19 @@ def never_reach_langfuse(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def never_reach_posthog(monkeypatch):
+    """No test sends product analytics to a real PostHog project, even when .env holds POSTHOG_API_KEY. A test that
+    needs events swaps in a fake client (tests/test_analytics.py)."""
+    from app.config import settings
+    from app.observability import posthog_client
+
+    monkeypatch.setattr(settings, "posthog_api_key", "")
+    posthog_client.reset_for_tests()
+    yield
+    posthog_client.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def offline_dns(monkeypatch):
     """Names resolve to a public address and nothing touches the network: tests use hosts like ada.example.com."""
     import ipaddress

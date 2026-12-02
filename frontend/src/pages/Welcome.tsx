@@ -26,6 +26,7 @@ import { combineJobs, jobFinished } from "@notestack/shared/jobState";
 import { firstNotebookName } from "@notestack/shared/notebook";
 import { classifyUrl, looksLikeArticle } from "@notestack/shared/urlScrapability";
 import { PENDING_SOURCE_KEY } from "./Landing";
+import { track } from "../lib/analytics";
 
 type Step = "connect" | "indexing";
 type Mode = "link" | "file" | "notebooklm";
@@ -97,6 +98,7 @@ export default function Welcome() {
   const [searchParams] = useSearchParams();
   const returningFromNotebookLm = searchParams.get("notebooklm") === "import";
   const [step, setStep] = useState<Step>("connect");
+  useEffect(() => track("onboarding_step_view", { step }), [step]);
   const [yourName, setYourName] = useState("");
   const [savedName, setSavedName] = useState("");
   const [mode, setMode] = useState<Mode>(() => notebookLmGuideWasOpen() ? "notebooklm" : "link");
@@ -171,6 +173,7 @@ export default function Welcome() {
 
   const connect = async (value: string, as: LinkAs = looksLikeArticle(value) ? "url" : "feed") => {
     if (!value.trim()) return;
+    track("onboarding_source_chosen", { kind: as });
     setBusy(true);
     setError(null);
     try {
@@ -188,6 +191,7 @@ export default function Welcome() {
 
   const upload = async () => {
     if (!files.length) return;
+    track("onboarding_source_chosen", { kind: "file", count: files.length });
     setBusy(true);
     uploading.current = true;
     setError(null);
@@ -451,6 +455,7 @@ export default function Welcome() {
     opened.current = true;
     setOpening(true);
     markOnboarded();
+    track("onboarding_complete", { source_count: docIds.length });
     if (docIds.length === 0) return toArchive();
     try {
       const nb = await notebooksApi.create(name.trim(), docIds);
@@ -461,6 +466,7 @@ export default function Welcome() {
   };
 
   const skip = () => {
+    track("onboarding_skip", { step });
     opened.current = true;
     markOnboarded();
     void toArchive();

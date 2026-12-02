@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
@@ -42,6 +42,7 @@ from app.models import (
     Topic,
 )
 from app.observability import langfuse_client as lf
+from app.observability.analytics import annotate
 from app.pipeline.generate import ideas_fresh
 from app.pipeline.research import (
     LastAnswer,
@@ -728,7 +729,9 @@ def should_judge(outcome: str) -> bool:
 
 
 @router.post("/{notebook_id}/chat")
-async def chat(notebook_id: uuid.UUID, body: ChatIn, ctx: Ctx = Depends(get_ctx)):
+async def chat(notebook_id: uuid.UUID, body: ChatIn, ctx: Ctx = Depends(get_ctx), request: Request = None):
+    annotate(request, is_new_chat=body.chat_id is None, is_retry=body.retry_message_id is not None,
+             chat_id=str(body.chat_id) if body.chat_id else None, asked_from=(body.label or None))
     nb = _get(ctx, notebook_id)
     db = ctx.db
     # Administrators may configure a capped plan: refuse with a real 402 before the stream starts.

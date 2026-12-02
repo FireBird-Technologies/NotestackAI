@@ -5,6 +5,7 @@ import { billingApi, type BillingCycle } from "@notestack/shared/endpoints";
 import type { BillingStatus, Nudge } from "@notestack/shared/types";
 import { errorMessage } from "../components/ui";
 import { ONBOARDED_KEY } from "../pages/Welcome";
+import { track } from "../lib/analytics";
 
 /**
  * The upgrade system: billing status (plan, meters, nudges), the upgrade popup and nudge dismissals.
@@ -76,6 +77,12 @@ export function UpgradeProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
 
+  // Every time an upgrade popup opens, and why: a refused request (limit), a link or button (explore), the plan list.
+  useEffect(() => {
+    if (!modal) return;
+    track("paywall_view", { trigger: modal.mode === "limit" ? `limit:${modal.limit.kind ?? "unknown"}` : modal.mode });
+  }, [modal]);
+
   const refresh = useCallback(async () => {
     lastFetch.current = Date.now();
     try {
@@ -110,6 +117,7 @@ export function UpgradeProvider({ children }: { children: ReactNode }) {
     const upgrade = params.get("upgrade");
     const checkoutResult = params.get("checkout");
     if (!upgrade && !checkoutResult) return;
+    if (checkoutResult) track("checkout_returned", { status: checkoutResult });
     if (upgrade) setModal({ mode: "explore" });
     if (checkoutResult === "success") {
       setModal({ mode: "welcome" });
@@ -197,7 +205,10 @@ export function UpgradeProvider({ children }: { children: ReactNode }) {
       },
       refresh,
       dismissNudge,
-      checkout: (plan, cycle) => redirectTo(() => billingApi.checkout(plan, cycle)),
+      checkout: (plan, cycle) => {
+        track("plan_selected", { plan, cycle });
+        return redirectTo(() => billingApi.checkout(plan, cycle));
+      },
       manageBilling: () => redirectTo(billingApi.portal),
       busy,
       error,

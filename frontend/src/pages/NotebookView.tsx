@@ -37,6 +37,7 @@ import { AddSource, NotebookLmImportSteps } from "./Sources";
 import { VideoCreateForm } from "./VideoCreate";
 import { canPost, PostButton } from "../components/launchpad/PostButton";
 import { VideoCard } from "../components/video/VideoCard";
+import { track } from "../lib/analytics";
 
 type Turn = {
   id?: string; // the saved message, once there is one: what a thumbs up or down is attached to
@@ -465,6 +466,16 @@ export default function NotebookView() {
   const [makingSlides, setMakingSlides] = useState(false); // the slide deck settings are open in a modal
   const [makingAudio, setMakingAudio] = useState(false); // the audio overview settings are open in a modal
   const [makingReport, setMakingReport] = useState(false); // the report dialog is open in a modal
+  // Opening a studio option's settings is its own event: opened but never made is where writers drop off.
+  useEffect(() => { if (makingVideo) track("studio_option_open", { artifact_type: "video" }); }, [makingVideo]);
+  useEffect(() => { if (makingMap) track("studio_option_open", { artifact_type: "mind_map" }); }, [makingMap]);
+  useEffect(() => { if (makingQuiz) track("studio_option_open", { artifact_type: "quiz" }); }, [makingQuiz]);
+  useEffect(() => { if (makingInfographic) track("studio_option_open", { artifact_type: "infographic" }); }, [makingInfographic]);
+  useEffect(() => { if (makingCards) track("studio_option_open", { artifact_type: "flashcards" }); }, [makingCards]);
+  useEffect(() => { if (makingSlides) track("studio_option_open", { artifact_type: "slide_deck" }); }, [makingSlides]);
+  useEffect(() => { if (makingAudio) track("studio_option_open", { artifact_type: "audio_overview" }); }, [makingAudio]);
+  useEffect(() => { if (makingReport) track("studio_option_open", { artifact_type: "report" }); }, [makingReport]);
+  useEffect(() => { if (drawer) track("notebook_tab_switch", { tab: drawer }); }, [drawer]);
   // Settings asked for in the chat ("create a 10 minute audio overview"), per artifact: its dialog opens with them.
   // A Create button or a next-step suggestion clears its artifact's, so those open with the usual defaults.
   const [presets, setPresets] = useState<Partial<Record<ChatArtifact, ChatPreset>>>({});
@@ -725,6 +736,8 @@ export default function NotebookView() {
     let finalized = false;
     let pendingSaved: MemoryChange[] | null = null;
     const typer = createTypewriter((typed) => patchAnswer({ text: typed, status: undefined }));
+    const sentAt = performance.now();
+    const isNewChat = !new URLSearchParams(window.location.search).get("chat");
     try {
       await streamSSE(
         `/api/notebooks/${id}/chat`,
@@ -752,10 +765,12 @@ export default function NotebookView() {
             typer.reset();
           } else if (event === "error") {
             failed = true;
+            track("chat_error", { message_kind: "server" });
             typer.stop();
             patchAnswer({ text: d.message as string, status: undefined });
           } else if (event === "answer") {
             answered = d.text as string;
+            track("chat_answer_received", { ms: Math.round(performance.now() - sentAt), is_new_chat: isNewChat });
             const action = (d.action as ChatAction | null | undefined) ?? undefined;
             const backgroundStatus = (d.background_status as BackgroundStatus | null | undefined) ?? null;
             const final = { id: d.message_id as string, text: answered, citations: d.citations as Citation[], status: backgroundStatus?.state === "working" ? backgroundStatus.message : undefined, backgroundStatus, topic: (d.topic as string | undefined) || "", action, externalSources: (d.external_sources as ExternalSource[] | undefined) ?? [], externalWidgets: (d.external_widgets as ExternalWidget[] | undefined) ?? [] };
@@ -787,7 +802,10 @@ export default function NotebookView() {
         { method: "POST", body: JSON.stringify({ question, retry_message_id: retryId, chat_id: new URLSearchParams(window.location.search).get("chat") }) },
       );
       // The stream closed without an answer or an error: say so instead of leaving the status spinning.
-      if (!answered && !failed) patchAnswer({ text: "Lost signal. Try again.", status: undefined });
+      if (!answered && !failed) {
+        track("chat_error", { message_kind: "no_answer" });
+        patchAnswer({ text: "Lost signal. Try again.", status: undefined });
+      }
     } catch (e) {
       typer.stop();
       if (e instanceof ApiError && e.status === 402) {
@@ -802,6 +820,7 @@ export default function NotebookView() {
           setChatQuota({ used: limit, limit, left: 0 });
         }
       } else {
+        track("chat_error", { message_kind: e instanceof ApiError ? `http_${e.status}` : "network" });
         patchAnswer({ text: "Lost signal. Try again.", status: undefined });
         // Unknown whether the server counted it: go back to the billing meter, freshly loaded.
         setChatQuota(undefined);

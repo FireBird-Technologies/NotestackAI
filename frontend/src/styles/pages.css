@@ -4795,8 +4795,12 @@ select.input,
   cursor: pointer;
 }
 
-.card-menu-list button:hover {
-  background: var(--blue-10);
+/* Every item lights up white */
+.card-menu-list button:hover,
+.card-menu-list button:focus-visible {
+  color: var(--black);
+  background: var(--white);
+  outline: none;
 }
 
 .nb-matches {

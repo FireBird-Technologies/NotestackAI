@@ -16,6 +16,7 @@ import { DeleteButton, ConfirmDeleteModal, errorMessage, formatDate, JobProgress
 import { canShare, ShareButton, ShareDialog } from "./ShareDialog";
 import { PostButton } from "./launchpad/PostButton";
 import { CardFeedback } from "./CardFeedback";
+import { track } from "../lib/analytics";
 
 /** Bumped when the thumbnails are drawn again (backend/scripts/render_slide_thumbnails.py), so browsers fetch the new
  * images instead of the ones they cached. */
@@ -322,6 +323,7 @@ function useDeckDownload(artifact: Artifact, prepare?: () => Promise<boolean>) {
     try {
       if (prepare && !(await prepare())) return;
       const blob = await artifactsApi.slidesFile(artifact.id, ext);
+      track("artifact_download", { format: ext, artifact_type: "slide_deck" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

@@ -4,6 +4,7 @@ import { shareApi } from "@notestack/shared/endpoints";
 import type { Artifact, ShareInfo } from "@notestack/shared/types";
 import { errorMessage, Loading, Modal } from "./ui";
 import { ShareIcon } from "./icons/Icons";
+import { track } from "../lib/analytics";
 
 /** What can be shared by link, and what each is called in the dialog. */
 const SHARE_WHAT: Partial<Record<Artifact["type"], string>> = {
@@ -54,6 +55,12 @@ export function ShareDialog({ artifactId, onClose, what = "report" }: { artifact
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    // The type itself (flashcards), not the label shown here (flashcard set)
+    const type = (Object.keys(SHARE_WHAT) as Artifact["type"][]).find((t) => SHARE_WHAT[t] === what) ?? what;
+    track("share_dialog_open", { artifact_type: type });
+  }, [what]);
+
   // Opening it makes the link straight away (or shows the one there is), ready to copy.
   useEffect(() => {
     let live = true;
@@ -81,6 +88,7 @@ export function ShareDialog({ artifactId, onClose, what = "report" }: { artifact
     if (!info?.url) return;
     try {
       await navigator.clipboard.writeText(info.url);
+      track("copy_to_clipboard", { what: "share_link" });
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {

@@ -223,6 +223,7 @@ def sync_subscription(db: Session, workspace_id: uuid.UUID, stripe_sub) -> Subsc
     plan_id = plan_for_price(_get(first, "price", {})) or _get(_get(stripe_sub, "metadata", {}), "plan")
     period_end = _get(stripe_sub, "current_period_end") or _get(first, "current_period_end")
     sub = _subscription_row(db, workspace_id)
+    old_plan = sub.plan
     sub.provider = "stripe"
     sub.provider_customer_id = _get(stripe_sub, "customer") or sub.provider_customer_id
     sub.provider_subscription_id = _get(stripe_sub, "id")
@@ -232,6 +233,9 @@ def sync_subscription(db: Session, workspace_id: uuid.UUID, stripe_sub) -> Subsc
     db.commit()
     workspace = db.get(Workspace, workspace_id)
     if workspace:
+        from app.services.billing import track_plan_change
+
+        track_plan_change(workspace.owner_id, old_plan, sub.plan, provider="stripe", status=status)
         video_quota.sync_video_quota(db, workspace)
     return sub
 

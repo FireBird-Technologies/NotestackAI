@@ -1,4 +1,5 @@
 import type { Platform } from "@notestack/shared/platform";
+import { analyticsHeaders } from "./lib/analytics";
 
 /** The browser side of the shared API layer: tokens in localStorage, app signals as window events. */
 export const webPlatform: Platform = {
@@ -30,4 +31,5 @@ export const webPlatform: Platform = {
     window.dispatchEvent(detail === undefined ? new Event(event) : new CustomEvent(event, { detail }));
   },
   fetch: (input, init) => window.fetch(input, init),
+  headers: analyticsHeaders, // the PostHog session, so the API's events join this browser's session and replay
 };

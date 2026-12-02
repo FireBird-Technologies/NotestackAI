@@ -17,6 +17,7 @@ import { useUpgrade } from "../hooks/useUpgrade";
 import { ShareButton } from "../components/ShareDialog";
 import { CardFeedback } from "../components/CardFeedback";
 import { B2V_READY, embedUrl, FINISH_CAP_MS, isFailed, isReady, jobByLabel, jobDetail, JOBS, LOADING_STEP, mediaOf, REVIEW } from "@notestack/shared/video";
+import { track } from "../lib/analytics";
 
 
 
@@ -320,6 +321,7 @@ export default function VideoEditor() {
    * browser saves the file. If the browser blocks the new tab (it can, after a long render with no click), follow
    * the link here instead: an attachment does not navigate away, the download just starts. */
   function saveMp4(url: string) {
+    track("artifact_download", { format: "mp4", artifact_type: "video" });
     const tab = window.open(url, "_blank");
     if (tab) {
       tab.opener = null;

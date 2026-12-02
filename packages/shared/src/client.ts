@@ -49,6 +49,10 @@ export function setAppLanguage(code: string | null): void {
 
 export function applyAppLanguage(headers: Headers): void {
   if (appLanguage) headers.set("X-App-Language", appLanguage);
+  // The app's own headers (the web app's analytics session); never one that would replace auth or the body type.
+  for (const [name, value] of Object.entries(platform().headers?.() ?? {})) {
+    if (value && !headers.has(name)) headers.set(name, value);
+  }
 }
 
 export const tokens = {

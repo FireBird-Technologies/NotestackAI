@@ -16,6 +16,7 @@
     "@notestack/shared": "file:../packages/shared",
     "pdfjs-dist": "^4.10.38",
     "plotly.js-basic-dist-min": "^2.35.3",
+    "posthog-js": "1.450.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0"
