@@ -6,6 +6,8 @@ Run: python -m app.worker
 - Failed jobs retry with backoff up to max_attempts; jobs whose worker died (no heartbeat for
   JOB_STALE_SECONDS) are requeued.
 - Periodic tasks take a Postgres advisory lock, so with several workers only one runs each tick.
+- With no jobs and no API requests for WORKER_IDLE_AFTER_SECONDS it stops querying, so Neon can suspend, and
+  waits for a wake signal (app/services/wake.py) or the next thing that has to run on time (idle_seconds).
 """
 
 import logging
@@ -19,10 +21,10 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -33,6 +35,8 @@ from app.llm.languages import PARAM as APP_LANGUAGE_PARAM
 from app.llm.languages import use_app_language
 from app.models import (
     Artifact,
+    B2VVideo,
+    CalendarItem,
     Chat,
     Document,
     Job,
@@ -56,7 +60,7 @@ from app.pipeline.chat_judge import judge_message
 from app.pipeline.generate import NothingToDo
 from app.pipeline.ingest import FeedNotFound, UnreadableFile, entry_from_upload, extract_article, ingest_source, store_entries
 from app.pipeline.memory import learn_from_message
-from app.services import guests, launchpad, report_suggestions, tts, video_quota, video_status
+from app.services import guests, launchpad, report_suggestions, tts, video_quota, video_status, wake
 from app.services.account_purge import erase_requested_accounts, purge_deleted_accounts
 from app.services.email import email_service
 from app.services.email_verification import purge_old_codes
@@ -639,6 +643,76 @@ def run_periodic(now: float) -> None:
             log.exception("periodic task %s failed", task.name)
 
 
+# Idle: let the database sleep while nobody is here
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def idle_seconds(session_factory: Callable[[], Session] = SessionLocal) -> float:
+    """How long the worker may stay idle: until the next thing that has to happen with nobody around, at most
+    WORKER_IDLE_MAX_SECONDS. A few small queries, run once as the worker goes idle."""
+    waits = [settings.worker_idle_max_seconds]
+    now = datetime.now(UTC)
+    try:
+        with session_factory() as db:
+            # the next scheduled post, and the next delayed job
+            for when in (
+                db.scalar(select(func.min(CalendarItem.scheduled_at)).where(CalendarItem.status == "scheduled")),
+                db.scalar(select(func.min(Job.run_after)).where(Job.status == "queued", Job.run_after.is_not(None))),
+            ):
+                if when is not None:
+                    waits.append((_aware(when) - now).total_seconds())
+            # a video still rendering on blog2video: check on it at the usual reconcile pace
+            busy = db.scalar(
+                select(B2VVideo.id).join(Artifact, B2VVideo.artifact_id == Artifact.id)
+                .where(B2VVideo.status != "deleted", Artifact.status.in_(video_status.BUSY_STATUSES)).limit(1)
+            )
+            if busy is not None:
+                waits.append(1800)
+            # an account deletion from the iOS app that has not finished: retry at the erase_requested pace
+            erasing = db.scalar(
+                select(User.id).where(User.erase_requested_at.is_not(None), User.deleted_at.is_not(None)).limit(1)
+            )
+            if erasing is not None:
+                waits.append(300)
+            # an update email campaign sends in its send hour: wake at the top of each hour while one is open
+            open_campaign = db.scalar(
+                select(UpdateEmail.id).where(
+                    UpdateEmail.status.in_(["scheduled", "running"])
+                    | UpdateEmail.id.in_(select(UpdateEmailSend.update_email_id).where(UpdateEmailSend.status == "failed"))
+                ).limit(1)
+            )
+            if open_campaign is not None:
+                waits.append(3600 - time.time() % 3600 + ALIGN_GRACE_SECONDS)
+    except Exception:
+        log.exception("idle: could not read what is due; trying again in a minute")
+        return 60.0
+    mono = time.monotonic()
+    waits += [task.next_at - mono for task in PERIODIC if task.name == "daily_cleanup"]
+    return max(0.0, min(waits))
+
+
+def sleep_while_idle(stop: threading.Event, seconds: float) -> bool:
+    """No database queries until woken or `seconds` pass. True if woken by activity."""
+    if seconds <= 0:
+        return False
+    log.info("idle: no jobs or requests, the database can sleep; waking on activity or in %s",
+             timedelta(seconds=round(seconds)))
+    end = time.monotonic() + seconds
+    while not stop.is_set():
+        left = end - time.monotonic()
+        if left <= 0:
+            log.info("idle: waking for something due")
+            return False
+        if wake.woken():
+            log.info("idle: woken by activity")
+            return True
+        stop.wait(min(settings.worker_poll_seconds, left))
+    return False
+
+
 # Main loop
 
 
@@ -661,10 +735,24 @@ def run_loop(stop: threading.Event, worker_id: str | None = None) -> None:
     for task in PERIODIC:
         if task.first_after:
             task.next_at = started + task.first_after
+    last_active = started
+    wake.woken()  # note the wake file's current state, so only later activity counts
 
     while not stop.is_set():
         running = {f for f in running if not f.done()}
-        run_periodic(time.monotonic())
+        now = time.monotonic()
+        if running or wake.woken():
+            last_active = now
+        idle_after = settings.worker_idle_after_seconds
+        if idle_after > 0 and engine.dialect.name == "postgresql" and now - last_active >= idle_after:
+            sleep_while_idle(stop, idle_seconds())
+            # Back from idle: everything that came due meanwhile runs now (a post due while idle, the daily cleanup).
+            resumed = time.monotonic()
+            for task in PERIODIC:
+                task.next_at = min(task.next_at, resumed)
+            last_active = resumed
+            continue
+        run_periodic(now)
         claimed = False
         while len(running) < settings.worker_concurrency and not stop.is_set():
             try:
@@ -683,6 +771,7 @@ def run_loop(stop: threading.Event, worker_id: str | None = None) -> None:
             future.add_done_callback(_log_crash(job_id))
             running.add(future)
             claimed = True
+            last_active = time.monotonic()
         if not claimed:
             stop.wait(settings.worker_poll_seconds)
 

@@ -26,6 +26,15 @@ class Settings(BaseSettings):
     # Worker (Postgres backed queue, see app/worker.py)
     worker_concurrency: int = 4
     worker_poll_seconds: float = 1.0
+    # Idle: with no jobs and no API requests for this long the worker stops querying so Neon can suspend (it does
+    # after 5 minutes without queries). 0 = always poll. See app/services/wake.py.
+    worker_idle_after_seconds: float = 120
+    # While idle it still wakes for anything due (scheduled posts, delayed jobs, videos, email batches), and at
+    # least this often.
+    worker_idle_max_seconds: float = 6 * 3600
+    # The file the API touches to wake a worker in another container: on a volume both mount. Empty =
+    # /data/worker-wake when /data exists (the Droplet's appdata volume), else .worker-wake.
+    worker_wake_file: str = ""
     job_stale_seconds: int = 900  # a running job with no heartbeat for this long is retried
     # Run the worker loop inside the API process (local dev: one command, no second terminal).
     # None = on in development, off elsewhere.
