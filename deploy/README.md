@@ -66,8 +66,13 @@ docker compose --env-file ../backend/.env -f docker-compose.prod.yml restart wor
 
 - **Why the direct Neon URL**: the worker uses Postgres advisory locks for its scheduled tasks, which do not
   work through Neon's transaction pooler. Two processes need only a handful of connections.
-- **Neon compute hours**: the worker polls for jobs every `WORKER_POLL_SECONDS`, so Neon's compute stays awake.
-  That is roughly 720 compute hours a month, beyond the free tier; use a paid Neon plan in production.
+- **Neon compute hours**: the worker polls for jobs every `WORKER_POLL_SECONDS` only while someone is using
+  Notestack. After `WORKER_IDLE_AFTER_SECONDS` (default 120) with no jobs and no API requests it stops querying, and
+  Neon suspends 5 minutes later. It wakes within a second when a request comes in or a job is queued (the API
+  touches `/data/worker-wake` on the shared `appdata` volume), and on its own for anything due: the next scheduled
+  post, a delayed job, a video still rendering, an update email batch, the daily cleanup, or at the latest
+  `WORKER_IDLE_MAX_SECONDS` (6 hours). Health checks (`/api/health`) never wake it. Set
+  `WORKER_IDLE_AFTER_SECONDS=0` to poll all the time.
 - **Files**: with `STORAGE_BACKEND=local` uploads and generated media live in the `appdata` Docker volume on the
   Droplet (covered by Droplet backups). Switch to Cloudflare R2 before real traffic if you want them to survive
   losing the Droplet.

@@ -37,3 +37,6 @@ browser-extension/
 
 # Chat benchmark (backend/scripts/chat_benchmark.py): its notebook, worktree and results
 .bench/
+
+# The idle worker's wake signal (backend/app/services/wake.py)
+.worker-wake

@@ -39,6 +39,7 @@ from app.routers import (
     voice,
 )
 from app.routers import settings as settings_router
+from app.services import wake
 from app.services.error_alerts import report_server_error
 from app.services.storage import storage as store
 
@@ -82,6 +83,17 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Notestack API", version="0.1.0", lifespan=lifespan)
+
+# Health checks and probes do not count as someone using Notestack, so they never keep the worker (and Neon) awake.
+_NO_WAKE = {"/api/health", "/", "/favicon.ico", "/robots.txt", "/.well-known/openai-apps-challenge"}
+
+
+@app.middleware("http")
+async def wake_idle_worker(request: Request, call_next):
+    """A request means someone is here: bring an idle worker back (app/services/wake.py)."""
+    if request.url.path not in _NO_WAKE and request.method != "OPTIONS":
+        wake.wake(min_interval=5)
+    return await call_next(request)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

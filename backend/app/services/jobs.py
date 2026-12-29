@@ -20,6 +20,7 @@ from app.llm.languages import PARAM as APP_LANGUAGE_PARAM
 from app.llm.languages import app_language, app_language_name
 from app.models import Job, UsageEvent
 from app.observability import posthog_client as ph
+from app.services import wake
 
 TERMINAL = {"done", "failed"}
 
@@ -119,6 +120,7 @@ def create_job(
     )
     db.add(job)
     db.commit()
+    wake.wake()  # an idle worker picks it up within WORKER_POLL_SECONDS
     return job
 
 

@@ -6,6 +6,7 @@ os.environ["STORAGE_BACKEND"] = "local"
 os.environ["LOCAL_STORAGE_DIR"] = tempfile.mkdtemp(prefix="notestack-storage-")
 os.environ["CORPUS_CACHE_DIR"] = tempfile.mkdtemp(prefix="notestack-corpus-")
 os.environ["RUN_WORKER_IN_API"] = "false"
+os.environ["WORKER_WAKE_FILE"] = os.path.join(tempfile.mkdtemp(prefix="notestack-wake-"), "worker-wake")
 os.environ["LLM_API_KEY"] = ""
 os.environ["ELEVENLABS_API_KEY"] = ""
 os.environ["FIRECRAWL_API_KEY"] = ""
