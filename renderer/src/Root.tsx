@@ -1,4 +1,5 @@
 import { Composition, Still } from "remotion";
+import { APP_DURATION, APP_FPS, AppLaunch } from "./compositions/AppLaunch";
 import { AudiogramSquare, audiogramDuration } from "./compositions/AudiogramSquare";
 import { CarouselSlide } from "./compositions/CarouselSlide";
 import { ExplainerLong, explainerDuration } from "./compositions/ExplainerLong";
@@ -44,6 +45,8 @@ const sampleAudiogram: AudiogramSquareProps = {
 export function Root() {
   return (
     <>
+      <Composition id="AppLaunch" component={AppLaunch} width={1920} height={1080} fps={APP_FPS} durationInFrames={APP_DURATION} />
+      <Composition id="AppLaunchVertical" component={AppLaunch} width={1080} height={1920} fps={APP_FPS} durationInFrames={APP_DURATION} />
       <Composition id="LaunchTrailer" component={LaunchTrailer} width={1920} height={1080} fps={LAUNCH_FPS} durationInFrames={LAUNCH_DURATION} />
       <Composition id="LandingDemo" component={LandingDemo} width={1920} height={1080} fps={DEMO_FPS} durationInFrames={DEMO_DURATION} />
       <Composition
